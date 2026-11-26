@@ -1069,11 +1069,32 @@ export default function App() {
             </div>
           </div>
 
-          <div className="p-3 bg-[#FAF8F5] border border-[#EBE8E0] rounded-2xl text-[11px] text-[#7A7874] leading-relaxed flex items-start gap-2.5">
-            <Scale className="w-4 h-4 text-[#8B4513] shrink-0 mt-0.5" />
-            <p>
-              <strong>سلب مسئولیت حقوقی (ماده ۵۵ قانون وکالت):</strong> این سامانه به عنوان ابزار فناوری حقوقی (LegalTech) جهت ارتقای سواد حقوقی و درک آسان‌تر مفاد ابلاغیه‌ها طراحی شده است. تحلیل‌های تولیدشده جنبه مشورتی و آگاهی‌بخشی داشته و جایگزین مستقیم وکیل پایه یک دادگستری و تصمیمات مراجع قضایی جمهوری اسلامی ایران نمی‌باشد.
-            </p>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="flex-1 p-3 bg-[#FAF8F5] border border-[#EBE8E0] rounded-2xl text-[11px] text-[#7A7874] leading-relaxed flex items-start gap-2.5">
+              <Scale className="w-4 h-4 text-[#8B4513] shrink-0 mt-0.5" />
+              <p>
+                <strong>سلب مسئولیت حقوقی (ماده ۵۵ قانون وکالت):</strong> این سامانه به عنوان ابزار فناوری حقوقی (LegalTech) جهت ارتقای سواد حقوقی و درک آسان‌تر مفاد ابلاغیه‌ها طراحی شده است. تحلیل‌های تولیدشده جنبه مشورتی و آگاهی‌بخشی داشته و جایگزین مستقیم وکیل پایه یک دادگستری و تصمیمات مراجع قضایی جمهوری اسلامی ایران نمی‌باشد.
+              </p>
+            </div>
+
+            {!Capacitor.isNativePlatform() && (
+              <a
+                referrerPolicy="origin"
+                target="_blank"
+                rel="noopener"
+                href="https://trustseal.enamad.ir/?id=8802717&Code=90nxRYYtcLjEnHEsw1y024GSY5bzXVWd"
+                className="shrink-0 self-center inline-flex items-center justify-center rounded-2xl border border-[#E5E2D9] bg-[#FAF8F5] p-2 hover:border-[#C9C3B5] transition-colors"
+                aria-label="نماد اعتماد الکترونیکی (اینماد)"
+              >
+                <img
+                  referrerPolicy="origin"
+                  src="https://trustseal.enamad.ir/logo.aspx?id=8802717&Code=90nxRYYtcLjEnHEsw1y024GSY5bzXVWd"
+                  alt="نماد اعتماد الکترونیکی"
+                  className="h-20 w-auto cursor-pointer object-contain"
+                  {...({ code: "90nxRYYtcLjEnHEsw1y024GSY5bzXVWd" } as Record<string, string>)}
+                />
+              </a>
+            )}
           </div>
         </div>
       </footer>
