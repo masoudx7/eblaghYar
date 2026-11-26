@@ -4175,85 +4175,158 @@ apiRouter.get("/web/orders", async (req, res) => {
 // Admin Routes (/api/admin/*) — Restricted to masoudx7@gmail.com
 // ==========================================
 
-async function verifyAdminUser(req: express.Request): Promise<{ userId: string; email: string } | null> {
+type AdminVerifyResult =
+  | { ok: true; userId: string; email: string }
+  | { ok: false; status: 401 | 403 | 503; error: string };
+
+async function verifyAdminUser(req: express.Request): Promise<AdminVerifyResult> {
   const token = extractBearerToken(req);
-  if (!token) return null;
+  if (!token) {
+    return { ok: false, status: 401, error: "توکن احراز هویت ارسال نشده است. لطفاً دوباره وارد شوید." };
+  }
+
   const authClient = getSupabaseAuthClient();
-  if (!authClient) return null;
-  const { data: userData, error: userErr } = await authClient.auth.getUser(token);
-  if (userErr || !userData?.user || !userData.user.email) return null;
-  if (userData.user.email.toLowerCase().trim() !== "masoudx7@gmail.com") return null;
-  return { userId: userData.user.id, email: userData.user.email };
+  const serviceClient = getSupabaseClient();
+  const primaryClient = authClient || serviceClient;
+
+  if (!primaryClient) {
+    return { ok: false, status: 503, error: "سرویس احراز هویت در دسترس نیست." };
+  }
+
+  let { data: userData, error: userErr } = await primaryClient.auth.getUser(token);
+  if ((userErr || !userData?.user) && serviceClient && primaryClient !== serviceClient && serviceClient.auth?.getUser) {
+    const fallbackRes = await serviceClient.auth.getUser(token);
+    if (!fallbackRes.error && fallbackRes.data?.user) {
+      userData = fallbackRes.data;
+      userErr = null;
+    }
+  }
+
+  if (userErr || !userData?.user || !userData.user.email) {
+    return {
+      ok: false,
+      status: 401,
+      error: "نشست ادمین منقضی یا نامعتبر است. لطفاً مجدداً وارد شوید.",
+    };
+  }
+
+  if (userData.user.email.toLowerCase().trim() !== "masoudx7@gmail.com") {
+    return {
+      ok: false,
+      status: 403,
+      error: "دسترسی غیرمجاز. فقط ادمین مجاز به مشاهده است.",
+    };
+  }
+
+  return { ok: true, userId: userData.user.id, email: userData.user.email };
 }
 
 apiRouter.get("/admin/users", async (req, res) => {
   try {
     const admin = await verifyAdminUser(req);
-    if (!admin) {
-      return res.status(403).json({ success: false, error: "دسترسی غیرمجاز. فقط ادمین مجاز به مشاهده است." });
+    if ("error" in admin) {
+      return res.status(admin.status).json({ success: false, error: admin.error });
     }
     const serviceClient = getSupabaseClient();
     if (!serviceClient) {
-      return res.status(503).json({ success: false, error: "سرویس دیتابیس در دسترس نیست." });
+      return res.status(503).json({
+        success: false,
+        error: "سرویس دیتابیس ادمین پیکربندی نشده است (SUPABASE_SERVICE_ROLE_KEY بررسی شود).",
+      });
     }
 
-    const { data: profiles, error: profErr } = await serviceClient
+    let profiles: any[] | null = null;
+    let profErr: any = null;
+
+    const orderedRes = await serviceClient
       .from("profiles")
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (profErr) {
-      return res.status(500).json({ success: false, error: "خطا در دریافت لیست کاربران از دیتابیس." });
+    if (orderedRes.error) {
+      console.warn("[Admin Profiles Ordered Query Warning]:", orderedRes.error);
+      const plainRes = await serviceClient.from("profiles").select("*");
+      profiles = plainRes.data;
+      profErr = plainRes.error;
+    } else {
+      profiles = orderedRes.data;
     }
 
     const profileMap = new Map<string, any>();
-    for (const p of profiles || []) {
-      profileMap.set(p.id, { ...p });
+    if (!profErr && Array.isArray(profiles)) {
+      for (const p of profiles) {
+        if (p?.id) {
+          profileMap.set(p.id, { ...p });
+        }
+      }
+    } else if (profErr) {
+      console.error("[Admin Profiles Query Error]:", profErr);
     }
 
+    let authListFailed = false;
     if (typeof serviceClient.auth?.admin?.listUsers === "function") {
       try {
-        const { data: authListData } = await serviceClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-        const authUsers = authListData?.users || [];
-        const missingProfiles: any[] = [];
+        const { data: authListData, error: listErr } = await serviceClient.auth.admin.listUsers({
+          page: 1,
+          perPage: 1000,
+        });
+        if (listErr) {
+          authListFailed = true;
+          console.error("[Admin List Auth Users Error]:", listErr);
+        } else {
+          const authUsers = authListData?.users || [];
+          const missingProfiles: any[] = [];
 
-        for (const au of authUsers) {
-          const existing = profileMap.get(au.id);
-          const metaName = au.user_metadata?.full_name || au.user_metadata?.name || null;
-          if (existing) {
-            existing.email = existing.email || au.email || "";
-            existing.full_name = existing.full_name || metaName || "";
-            existing.email_confirmed = Boolean((au as any).email_confirmed_at);
-          } else {
-            const synthesized = {
-              id: au.id,
-              email: au.email || "",
-              full_name: metaName || "",
-              credits: 0,
-              annual_expires_at: null,
-              last_analysis_date: null,
-              daily_analyses_count: 0,
-              created_at: au.created_at || new Date().toISOString(),
-              email_confirmed: Boolean((au as any).email_confirmed_at),
-            };
-            profileMap.set(au.id, synthesized);
-            missingProfiles.push({
-              id: au.id,
-              email: au.email || null,
-              full_name: metaName,
-              credits: 0,
-            });
+          for (const au of authUsers) {
+            const existing = profileMap.get(au.id);
+            const metaName = au.user_metadata?.full_name || au.user_metadata?.name || null;
+            if (existing) {
+              existing.email = existing.email || au.email || "";
+              existing.full_name = existing.full_name || metaName || "";
+              existing.email_confirmed = Boolean((au as any).email_confirmed_at);
+            } else {
+              const synthesized = {
+                id: au.id,
+                email: au.email || "",
+                full_name: metaName || "",
+                credits: 0,
+                annual_expires_at: null,
+                last_analysis_date: null,
+                daily_analyses_count: 0,
+                created_at: au.created_at || new Date().toISOString(),
+                email_confirmed: Boolean((au as any).email_confirmed_at),
+              };
+              profileMap.set(au.id, synthesized);
+              missingProfiles.push({
+                id: au.id,
+                email: au.email || null,
+                full_name: metaName,
+                credits: 0,
+              });
+            }
+          }
+
+          if (missingProfiles.length > 0 && !profErr) {
+            try {
+              await serviceClient
+                .from("profiles")
+                .upsert(missingProfiles, { onConflict: "id", ignoreDuplicates: true });
+            } catch (upsertErr) {
+              console.warn("[Admin Missing Profiles Sync Warning]:", upsertErr);
+            }
           }
         }
-
-        if (missingProfiles.length > 0) {
-          await serviceClient
-            .from("profiles")
-            .upsert(missingProfiles, { onConflict: "id", ignoreDuplicates: true });
-        }
       } catch (listErr) {
+        authListFailed = true;
         console.warn("[Admin List Auth Users Warning]:", listErr);
       }
+    }
+
+    if (profErr && authListFailed && profileMap.size === 0) {
+      return res.status(500).json({
+        success: false,
+        error: "خطا در دریافت لیست کاربران از دیتابیس. لطفاً دسترسی سرویس دیتابیس را بررسی کنید.",
+      });
     }
 
     const mergedUsers = Array.from(profileMap.values()).sort((a, b) =>
@@ -4273,8 +4346,8 @@ apiRouter.get("/admin/users", async (req, res) => {
 apiRouter.post("/admin/users/credits", async (req, res) => {
   try {
     const admin = await verifyAdminUser(req);
-    if (!admin) {
-      return res.status(403).json({ success: false, error: "دسترسی غیرمجاز." });
+    if ("error" in admin) {
+      return res.status(admin.status).json({ success: false, error: admin.error });
     }
     const userId = String(req.body?.userId || "").trim();
     const delta = Number(req.body?.delta);
@@ -4354,8 +4427,8 @@ apiRouter.post("/admin/users/credits", async (req, res) => {
 apiRouter.post("/admin/users/create", async (req, res) => {
   try {
     const admin = await verifyAdminUser(req);
-    if (!admin) {
-      return res.status(403).json({ success: false, error: "دسترسی غیرمجاز." });
+    if ("error" in admin) {
+      return res.status(admin.status).json({ success: false, error: admin.error });
     }
 
     const email = String(req.body?.email || "").trim().toLowerCase();
@@ -4427,8 +4500,8 @@ apiRouter.post("/admin/users/create", async (req, res) => {
 apiRouter.post("/admin/users/update", async (req, res) => {
   try {
     const admin = await verifyAdminUser(req);
-    if (!admin) {
-      return res.status(403).json({ success: false, error: "دسترسی غیرمجاز." });
+    if ("error" in admin) {
+      return res.status(admin.status).json({ success: false, error: admin.error });
     }
 
     const userId = String(req.body?.userId || "").trim();
@@ -4820,7 +4893,7 @@ apiRouter.post("/web/analyze", async (req, res) => {
       });
     }
 
-    // بررسی هدر Idempotency-Key پیش از رزرو سهمیه تا تکرار شبکه دوبار سهمیه کسر نکند
+    // بررسی هدر Idempotency-Key پیش از پردازش تا تکرار شبکه دوبار تحلیل/کسر سهمیه انجام ندهد
     const rawIdemKey = req.headers["idempotency-key"] ?? req.body?.idempotencyKey;
     const idempotencyKey =
       (Array.isArray(rawIdemKey) ? rawIdemKey[0] : rawIdemKey)?.toString().trim() || "";
@@ -4863,22 +4936,38 @@ apiRouter.post("/web/analyze", async (req, res) => {
       activeIdempotencyKey = idempotencyKey;
     }
 
+    const rawDeviceId = req.headers["x-device-id"] ?? req.body?.deviceId;
+    const requestDeviceId =
+      (Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId)?.toString().trim() || "";
+
     const access = await resolveWebAccessForRequest(req, serviceClient, {
       allowRecentAnalyzePass: false,
     });
+
+    let isPendingHoldMode = false;
     if ("error" in access) {
-      return res.status(access.status).json({
-        success: false,
-        error: access.error,
-        message: access.message,
-        ...(access.extra || {}),
-      });
+      if (
+        access.error === "PAYMENT_REQUIRED" &&
+        requestDeviceId &&
+        DEVICE_ID_REGEX.test(requestDeviceId)
+      ) {
+        // کاربر تکی/مهمان بدون اعتبار: ابتدا تحلیل انجام می‌شود و در صورت موفقیت، تا زمان پرداخت نگه داشته می‌شود
+        isPendingHoldMode = true;
+        activeDeviceId = requestDeviceId;
+      } else {
+        return res.status(access.status).json({
+          success: false,
+          error: access.error,
+          message: access.message,
+          ...(access.extra || {}),
+        });
+      }
+    } else {
+      activeUserId = access.verifiedUserId;
+      activeDeviceId = access.deviceId;
     }
 
-    activeUserId = access.verifiedUserId;
-    activeDeviceId = access.deviceId;
-
-    // اعتبارسنجی ورودی تحلیل پیش از رزرو سهمیه و فراخوانی Gemini
+    // اعتبارسنجی ورودی تحلیل پیش از فراخوانی Gemini
     const { fileBase64, mimeType, rawText, fileName } = req.body || {};
     if (!fileBase64 && !rawText) {
       return res.status(400).json({
@@ -4912,12 +5001,12 @@ apiRouter.post("/web/analyze", async (req, res) => {
       }
     }
 
-    // قفل idempotency پس از اعتبارسنجی دسترسی و ورودی
+    // قفل idempotency پس از اعتبارسنجی وضعیت دسترسی و ورودی
     if (activeIdempotencyKey) {
-      const ownerKey = access.verifiedUserId
-        ? `user:${access.verifiedUserId}`
-        : access.deviceId
-        ? `device:${access.deviceId}`
+      const ownerKey = activeUserId
+        ? `user:${activeUserId}`
+        : activeDeviceId
+        ? `device:${activeDeviceId}`
         : "anonymous";
       const nowIso = new Date().toISOString();
       const expiresIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -4959,7 +5048,102 @@ apiRouter.post("/web/analyze", async (req, res) => {
       }
     }
 
-    // ۱) رزرو اتمیک سهمیه پیش از اجرای Gemini (جلوگیری از Race Condition همزمان روی ۱ اعتبار/توکن)
+    // ۱) اجرای تحلیل ابتدا انجام می‌شود — قبل از هرگونه کسر اعتبار/سهمیه یا مطالبه پرداخت
+    const analysisResult = await runAnalysis({ fileBase64, mimeType, rawText });
+    if (!analysisResult.ok || !analysisResult.data) {
+      const errStatus = analysisResult.status || 500;
+      const errBody = analysisResult.body || { success: false };
+      if (activeIdempotencyKey) {
+        await serviceClient
+          .from("web_analyze_idempotency")
+          .update({
+            status: "failed",
+            response_status: errStatus,
+            response_body: errBody,
+          })
+          .eq("idempotency_key", activeIdempotencyKey);
+      }
+
+      return res.status(errStatus).json(errBody);
+    }
+
+    const cleanFileName =
+      typeof fileName === "string" && fileName.trim()
+        ? fileName.trim().slice(0, 200)
+        : "ابلاغیه قضایی";
+
+    // ۲-الف) حالت کاربر تکی / مهمان بدون اعتبار قبلی: نگهداری امن نتیجه در سرور تا پس از پرداخت
+    if (isPendingHoldMode) {
+      const holdId = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+      const expiresIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+      const { error: holdErr } = await serviceClient
+        .from("web_analyze_idempotency")
+        .insert({
+          idempotency_key: holdId,
+          owner_key: `hold:${activeDeviceId}`,
+          status: "in_progress",
+          response_status: 200,
+          response_body: {
+            fileName: cleanFileName,
+            analysis: analysisResult.data,
+            unlockedResponse: null,
+          },
+          created_at: nowIso,
+          expires_at: expiresIso,
+        });
+
+      if (holdErr) {
+        console.error("[Web Analyze Hold Error]:", holdErr);
+        return res.status(500).json({
+          success: false,
+          error: "HOLD_STORAGE_FAILED",
+          message: "خطا در ذخیره‌سازی موقت تحلیل ابلاغیه. لطفاً دوباره تلاش کنید.",
+        });
+      }
+
+      const holdResponseBody = {
+        success: true,
+        paymentRequiredToView: true,
+        holdId,
+        fileName: cleanFileName,
+        preview: {
+          title: String(analysisResult.data.title || cleanFileName).slice(0, 300),
+          urgencyLevel: ["high", "medium", "low"].includes(analysisResult.data.urgencyLevel)
+            ? analysisResult.data.urgencyLevel
+            : "medium",
+          issuingAuthority: String(
+            analysisResult.data.caseDetails?.issuingAuthority || "مرجع قضایی"
+          ).slice(0, 300),
+        },
+        message:
+          "تحلیل ابلاغیه با موفقیت انجام و آماده شد. برای مشاهده نتیجه کامل، لطفاً پرداخت تحلیل را انجام دهید.",
+      };
+
+      if (activeIdempotencyKey) {
+        await serviceClient
+          .from("web_analyze_idempotency")
+          .update({
+            status: "completed",
+            response_status: 200,
+            response_body: holdResponseBody,
+          })
+          .eq("idempotency_key", activeIdempotencyKey);
+      }
+
+      return res.json(holdResponseBody);
+    }
+
+    // ۲-ب) حالت کاربر عضو دارای اعتبار / اشتراک سالیانه / توکن پرداخت‌شده: کسر اتمیک تنها پس از موفقیت تحلیل
+    if ("error" in access) {
+      return res.status(access.status).json({
+        success: false,
+        error: access.error,
+        message: access.message,
+      });
+    }
+
     const reservation = await reserveWebAccessUnit(serviceClient, access.accessMode);
     if ("error" in reservation) {
       if (activeIdempotencyKey) {
@@ -4982,6 +5166,7 @@ apiRouter.post("/web/analyze", async (req, res) => {
         message: reservation.message,
       });
     }
+
     reservedAccess = access.accessMode;
     activeReserveId = crypto.randomUUID();
 
@@ -4993,6 +5178,7 @@ apiRouter.post("/web/analyze", async (req, res) => {
       accessMode: reservedAccess.kind,
       metadata: {
         reserve_id: activeReserveId,
+        post_success: true,
         ...(reservedAccess.kind === "annual" ? { today: reservedAccess.today } : {}),
         ...(reservedAccess.kind === "entitlement" && reservedAccess.claimId
           ? { claim_id: reservedAccess.claimId }
@@ -5000,50 +5186,11 @@ apiRouter.post("/web/analyze", async (req, res) => {
       },
     });
 
-    // ۲) اجرای تحلیل با تابع مشترک runAnalysis
-    const analysisResult = await runAnalysis({ fileBase64, mimeType, rawText });
-    if (!analysisResult.ok) {
-      // ۳) بازگشت خودکار سهمیه در صورت خطای AI یا نامربوط بودن سند
-      await refundWebAccessUnit(serviceClient, reservedAccess);
-      await logWebUsage(serviceClient, {
-        userId: access.verifiedUserId,
-        deviceId: access.deviceId,
-        paymentId: reservedAccess.kind === "entitlement" ? reservedAccess.paymentId : null,
-        action: "refund",
-        accessMode: reservedAccess.kind,
-        metadata: {
-          reserve_id: activeReserveId,
-          reason: analysisResult.body?.error || "analysis_failed",
-        },
-      });
-      reservedAccess = null;
-
-      const errStatus = analysisResult.status || 500;
-      const errBody = analysisResult.body || { success: false };
-      if (activeIdempotencyKey) {
-        await serviceClient
-          .from("web_analyze_idempotency")
-          .update({
-            status: "failed",
-            response_status: errStatus,
-            response_body: errBody,
-          })
-          .eq("idempotency_key", activeIdempotencyKey);
-      }
-
-      return res.status(errStatus).json(errBody);
-    }
-
     reservedAccess = null;
 
-    // ذخیره سرور-ساید تاریخچه برای کاربر لاگین‌شده و ثبت لاگ مصرف (بدون ایجاد وقفه در صورت خطای جانبی)
     let savedAnalysisId: string | null = null;
-    if (access.verifiedUserId && analysisResult.data) {
+    if (access.verifiedUserId) {
       try {
-        const cleanFileName =
-          typeof fileName === "string" && fileName.trim()
-            ? fileName.trim().slice(0, 200)
-            : "ابلاغیه قضایی";
         const { data: savedRow } = await serviceClient
           .from("web_analyses")
           .insert({
@@ -5071,7 +5218,7 @@ apiRouter.post("/web/analyze", async (req, res) => {
       paymentId: access.accessMode.kind === "entitlement" ? access.accessMode.paymentId : null,
       action: "analyze",
       accessMode: access.accessMode.kind,
-      metadata: activeReserveId ? { reserve_id: activeReserveId } : null,
+      metadata: activeReserveId ? { reserve_id: activeReserveId, post_success: true } : null,
     });
 
     const aiToolsUntil = new Date(Date.now() + AI_TOOLS_PASS_WINDOW_MS).toISOString();
@@ -5127,6 +5274,224 @@ apiRouter.post("/web/analyze", async (req, res) => {
     return res.status(500).json({
       success: false,
       error: "خطا در پردازش و تحلیل ابلاغیه قضایی",
+    });
+  }
+});
+
+// بازگشایی و نمایش تحلیل ذخیره‌شده پس از پرداخت موفق یا با اعتبار حساب کاربری
+apiRouter.post("/web/analyze/unlock", async (req, res) => {
+  const serviceClient = getSupabaseClient();
+  let reservedAccess: WebAccessMode | null = null;
+  let activeReserveId: string | null = null;
+  let activeUserId: string | null = null;
+  let activeDeviceId = "";
+
+  try {
+    if (!serviceClient) {
+      return res.status(503).json({
+        success: false,
+        error: "اتصال به سرویس دیتابیس برقرار نیست.",
+      });
+    }
+
+    const holdId = typeof req.body?.holdId === "string" ? req.body.holdId.trim() : "";
+    if (!UUID_REGEX.test(holdId)) {
+      return res.status(400).json({
+        success: false,
+        error: "INVALID_HOLD_ID",
+        message: "شناسه تحلیل ذخیره‌شده نامعتبر است.",
+      });
+    }
+
+    const rawDeviceId = req.headers["x-device-id"] ?? req.body?.deviceId;
+    const deviceId =
+      (Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId)?.toString().trim() || "";
+    if (!deviceId || !DEVICE_ID_REGEX.test(deviceId)) {
+      return res.status(400).json({
+        success: false,
+        error: "INVALID_DEVICE_ID",
+        message: "شناسه مرورگر نامعتبر است.",
+      });
+    }
+    activeDeviceId = deviceId;
+
+    const { data: holdRow } = await serviceClient
+      .from("web_analyze_idempotency")
+      .select("*")
+      .eq("idempotency_key", holdId)
+      .eq("owner_key", `hold:${deviceId}`)
+      .maybeSingle();
+
+    if (!holdRow || !holdRow.response_body?.analysis) {
+      return res.status(404).json({
+        success: false,
+        error: "HOLD_NOT_FOUND",
+        message: "تحلیل ذخیره‌شده یافت نشد. لطفاً ابلاغیه را مجدداً ارسال کنید.",
+      });
+    }
+
+    if (
+      holdRow.status === "completed" &&
+      holdRow.response_body?.unlockedResponse
+    ) {
+      return res.status(200).json(holdRow.response_body.unlockedResponse);
+    }
+
+    if (holdRow.expires_at && new Date(holdRow.expires_at).getTime() < Date.now()) {
+      return res.status(410).json({
+        success: false,
+        error: "HOLD_EXPIRED",
+        message: "مهلت نگهداری این تحلیل به پایان رسیده است. لطفاً ابلاغیه را دوباره ارسال نمایید.",
+      });
+    }
+
+    const access = await resolveWebAccessForRequest(req, serviceClient, {
+      allowRecentAnalyzePass: false,
+    });
+    if ("error" in access) {
+      return res.status(access.status).json({
+        success: false,
+        error: access.error,
+        message: access.message,
+        ...(access.extra || {}),
+      });
+    }
+    activeUserId = access.verifiedUserId;
+
+    const reservation = await reserveWebAccessUnit(serviceClient, access.accessMode);
+    if ("error" in reservation) {
+      return res.status(reservation.status).json({
+        success: false,
+        error: reservation.error,
+        message: reservation.message,
+      });
+    }
+    reservedAccess = access.accessMode;
+    activeReserveId = crypto.randomUUID();
+
+    const analysisData = holdRow.response_body.analysis;
+    const cleanFileName =
+      typeof holdRow.response_body.fileName === "string" && holdRow.response_body.fileName.trim()
+        ? holdRow.response_body.fileName.trim()
+        : "ابلاغیه قضایی";
+
+    const aiToolsUntil = new Date(Date.now() + AI_TOOLS_PASS_WINDOW_MS).toISOString();
+
+    let savedAnalysisId: string | null = null;
+    if (access.verifiedUserId) {
+      try {
+        const { data: savedRow } = await serviceClient
+          .from("web_analyses")
+          .insert({
+            user_id: access.verifiedUserId,
+            file_name: cleanFileName,
+            title: String(analysisData.title || cleanFileName).slice(0, 300),
+            summary: String(analysisData.summaryInSimpleWords || "").slice(0, 2000),
+            authority: String(analysisData.caseDetails?.issuingAuthority || "مرجع قضایی").slice(0, 300),
+            urgency: ["high", "medium", "low"].includes(analysisData.urgencyLevel)
+              ? analysisData.urgencyLevel
+              : "medium",
+            analysis_json: analysisData,
+          })
+          .select("id")
+          .maybeSingle();
+        savedAnalysisId = savedRow?.id || null;
+      } catch {
+        // non-blocking
+      }
+    }
+
+    const unlockedResponse = {
+      success: true,
+      data: analysisData,
+      fileName: cleanFileName,
+      accessMode: access.accessMode.kind,
+      ai_tools_until: aiToolsUntil,
+      ...(savedAnalysisId ? { savedAnalysisId } : {}),
+    };
+
+    // قفل اتمیک روی holdRow تا درخواست‌های همزمان روی یک holdId دوبار اعتبار کسر نکنند
+    const { data: claimedHold } = await serviceClient
+      .from("web_analyze_idempotency")
+      .update({
+        status: "completed",
+        response_status: 200,
+        response_body: {
+          ...holdRow.response_body,
+          unlockedResponse,
+        },
+      })
+      .eq("idempotency_key", holdId)
+      .eq("owner_key", `hold:${deviceId}`)
+      .eq("status", "in_progress")
+      .select("*")
+      .maybeSingle();
+
+    if (!claimedHold) {
+      await refundWebAccessUnit(serviceClient, reservedAccess);
+      reservedAccess = null;
+      const { data: latestHold } = await serviceClient
+        .from("web_analyze_idempotency")
+        .select("*")
+        .eq("idempotency_key", holdId)
+        .eq("owner_key", `hold:${deviceId}`)
+        .maybeSingle();
+      if (latestHold?.response_body?.unlockedResponse) {
+        return res.status(200).json(latestHold.response_body.unlockedResponse);
+      }
+      return res.status(409).json({
+        success: false,
+        error: "UNLOCK_CONFLICT",
+        message: "این تحلیل قبلاً بازگشایی شده است.",
+      });
+    }
+
+    await logWebUsage(serviceClient, {
+      userId: access.verifiedUserId,
+      deviceId,
+      paymentId: reservedAccess.kind === "entitlement" ? reservedAccess.paymentId : null,
+      action: "reserve",
+      accessMode: reservedAccess.kind,
+      metadata: {
+        reserve_id: activeReserveId,
+        hold_id: holdId,
+        ...(reservedAccess.kind === "annual" ? { today: reservedAccess.today } : {}),
+        ...(reservedAccess.kind === "entitlement" && reservedAccess.claimId
+          ? { claim_id: reservedAccess.claimId }
+          : {}),
+      },
+    });
+
+    await logWebUsage(serviceClient, {
+      userId: access.verifiedUserId,
+      deviceId,
+      paymentId: access.accessMode.kind === "entitlement" ? access.accessMode.paymentId : null,
+      action: "analyze",
+      accessMode: access.accessMode.kind,
+      metadata: { reserve_id: activeReserveId, hold_id: holdId },
+    });
+
+    reservedAccess = null;
+    return res.json(unlockedResponse);
+  } catch (error: any) {
+    if (serviceClient && reservedAccess) {
+      await refundWebAccessUnit(serviceClient, reservedAccess);
+      await logWebUsage(serviceClient, {
+        userId: activeUserId,
+        deviceId: activeDeviceId,
+        paymentId: reservedAccess.kind === "entitlement" ? reservedAccess.paymentId : null,
+        action: "refund",
+        accessMode: reservedAccess.kind,
+        metadata: {
+          ...(activeReserveId ? { reserve_id: activeReserveId } : {}),
+          reason: "unlock_exception",
+        },
+      });
+    }
+    console.error("[Web Analyze Unlock Error]:", error);
+    return res.status(500).json({
+      success: false,
+      error: "خطا در بازگشایی تحلیل ابلاغیه قضایی",
     });
   }
 });

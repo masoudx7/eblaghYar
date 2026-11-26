@@ -6,9 +6,6 @@ import {
   Clock,
   MessageSquareText,
   FileSignature,
-  ShieldCheck,
-  CreditCard,
-  Mail,
   CheckCircle2,
   ArrowLeft,
   Loader2,
@@ -31,7 +28,6 @@ interface WebCatalogSectionProps {
   webUser: WebUserProfile | null;
   hasSingleEntitlement: boolean;
   onRequireAuth: (product: WebProductKey) => void;
-  onOpenPrivacy: () => void;
 }
 
 const toPersianDigits = (value: string | number): string => {
@@ -53,7 +49,6 @@ export const WebCatalogSection: React.FC<WebCatalogSectionProps> = ({
   webUser,
   hasSingleEntitlement,
   onRequireAuth,
-  onOpenPrivacy,
 }) => {
   const [products, setProducts] = useState<WebProductsMap>(DEFAULT_WEB_PRODUCTS);
   const [loadingProduct, setLoadingProduct] = useState<WebProductKey | null>(null);
@@ -406,50 +401,6 @@ export const WebCatalogSection: React.FC<WebCatalogSectionProps> = ({
                 </>
               )}
             </button>
-          </div>
-        </div>
-
-        {/* بخش ۳: نحوه تحویل خدمات، ضمانت بازگشت اعتبار و پشتیبانی */}
-        <div className="mt-6 pt-5 border-t border-[#EBE8E0] grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#EBE8E0] flex items-start gap-2.5">
-            <CreditCard className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-[#3D3B38]">تحویل آنی و خودکار سرویس</p>
-              <p className="text-[11px] text-[#6B6862] mt-0.5 leading-relaxed">
-                بلافاصله پس از پرداخت موفق در درگاه زرین‌پال، اعتبار یا مجوز تحلیل شما به صورت آنی فعال می‌شود.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#EBE8E0] flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-[#3D3B38]">ضمانت بازگشت اعتبار</p>
-              <p className="text-[11px] text-[#6B6862] mt-0.5 leading-relaxed">
-                در صورت خطای فنی پردازش یا نامرتبط بودن سند، اعتبار تحلیل به‌صورت خودکار به حساب شما برمی‌گردد.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#EBE8E0] flex items-start gap-2.5">
-            <Mail className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-[#3D3B38]">پشتیبانی و قوانین خرید</p>
-              <p className="text-[11px] text-[#6B6862] mt-0.5 leading-relaxed">
-                ایمیل پشتیبانی:{" "}
-                <a href="mailto:info@tahlil-yar.ir" dir="ltr" className="font-bold text-blue-700 hover:underline">
-                  info@tahlil-yar.ir
-                </a>
-                {" · "}
-                <button
-                  type="button"
-                  onClick={onOpenPrivacy}
-                  className="font-bold text-[#5A6D52] hover:underline cursor-pointer"
-                >
-                  مشاهده قوانین و مقررات
-                </button>
-              </p>
-            </div>
           </div>
         </div>
       </div>

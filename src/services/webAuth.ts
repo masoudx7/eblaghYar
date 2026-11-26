@@ -697,6 +697,109 @@ export function clearWebPaymentReceipt(): void {
   }
 }
 
+export interface PendingWebAnalysisHold {
+  holdId: string;
+  fileName: string;
+  title: string;
+  urgencyLevel: "high" | "medium" | "low";
+  issuingAuthority: string;
+  createdAt: string;
+}
+
+const WEB_PENDING_HOLD_STORAGE_KEY = "eblaghyar_web_pending_analysis_hold";
+
+export function getPendingAnalysisHold(): PendingWebAnalysisHold | null {
+  try {
+    const raw = localStorage.getItem(WEB_PENDING_HOLD_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.holdId === "string" &&
+      parsed.holdId.trim() &&
+      typeof parsed.createdAt === "string"
+    ) {
+      const ageMs = Date.now() - new Date(parsed.createdAt).getTime();
+      if (!Number.isFinite(ageMs) || ageMs > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(WEB_PENDING_HOLD_STORAGE_KEY);
+        return null;
+      }
+      return {
+        holdId: parsed.holdId.trim(),
+        fileName: typeof parsed.fileName === "string" ? parsed.fileName : "ابلاغیه قضایی",
+        title: typeof parsed.title === "string" ? parsed.title : "تحلیل آماده ابلاغیه",
+        urgencyLevel:
+          parsed.urgencyLevel === "high" || parsed.urgencyLevel === "low" ? parsed.urgencyLevel : "medium",
+        issuingAuthority:
+          typeof parsed.issuingAuthority === "string" ? parsed.issuingAuthority : "مرجع قضایی",
+        createdAt: parsed.createdAt,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingAnalysisHold(hold: PendingWebAnalysisHold | null): void {
+  try {
+    if (!hold || !hold.holdId) {
+      localStorage.removeItem(WEB_PENDING_HOLD_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(WEB_PENDING_HOLD_STORAGE_KEY, JSON.stringify(hold));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPendingAnalysisHold(): void {
+  try {
+    localStorage.removeItem(WEB_PENDING_HOLD_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function unlockHeldWebAnalysis(
+  holdId: string,
+  deviceId: string
+): Promise<{ status: number; ok: boolean; json: any }> {
+  const performRequest = async (accessToken?: string | null) => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (deviceId) {
+      headers["x-device-id"] = deviceId;
+    }
+    if (accessToken) {
+      headers["Authorization"] = `Bearer ${accessToken}`;
+    }
+    const entitlementToken = getStoredEntitlementToken();
+    if (entitlementToken) {
+      headers["x-entitlement-token"] = entitlementToken;
+    }
+
+    return fetch(getApiUrl("/api/web/analyze/unlock"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ holdId, deviceId }),
+    });
+  };
+
+  const session = getStoredWebSession();
+  let res = await performRequest(session?.access_token);
+  if ((res.status === 401 || res.status === 402) && session?.refresh_token) {
+    const refreshed = await webRefreshSession(session.refresh_token);
+    if (refreshed?.session?.access_token) {
+      res = await performRequest(refreshed.session.access_token);
+    }
+  }
+
+  const json = await parseJsonSafe(res);
+  return { status: res.status, ok: res.ok, json };
+}
+
 export function consumeWebPaymentRedirectParams(): {
   paymentStatus: "success" | "failed" | null;
   orderId: string | null;

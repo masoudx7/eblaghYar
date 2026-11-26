@@ -69,10 +69,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   };
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && currentUserEmail.toLowerCase().trim() === "masoudx7@gmail.com") {
       loadUsers();
     }
-  }, [isOpen]);
+  }, [isOpen, currentUserEmail]);
 
   if (!isOpen) return null;
 
@@ -188,7 +188,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
   const filteredUsers = users.filter(
     (u) =>
-      u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (u.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
       (u.full_name && u.full_name.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
@@ -497,7 +497,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                             </div>
                           </td>
                           <td className="py-3.5 px-3 text-center text-slate-500 text-[11px] tabular-nums">
-                            {u.created_at ? new Date(u.created_at).toLocaleDateString("fa-IR") : "نامشخص"}
+                            {u.created_at && !Number.isNaN(new Date(u.created_at).getTime())
+                              ? new Date(u.created_at).toLocaleDateString("fa-IR")
+                              : "نامشخص"}
                           </td>
                           <td className="py-3.5 px-4 text-center">
                             <div className="flex items-center justify-center gap-1.5">

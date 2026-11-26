@@ -27,6 +27,7 @@ import {
   WebProductKey,
   WebPaymentReceipt,
   WebPaymentStatusResponse,
+  PendingWebAnalysisHold,
   webFetchMe,
   webLogout,
   webVerifyOtp,
@@ -38,6 +39,10 @@ import {
   getStoredWebPaymentReceipt,
   saveWebPaymentReceipt,
   clearWebPaymentReceipt,
+  getPendingAnalysisHold,
+  savePendingAnalysisHold,
+  clearPendingAnalysisHold,
+  unlockHeldWebAnalysis,
   consumeWebAuthRedirectParams,
   consumeWebPaymentRedirectParams,
   fetchWebPaymentStatus,
@@ -95,11 +100,99 @@ export default function App() {
   const [webAiToolsUntil, setWebAiToolsUntil] = useState<string | null>(
     () => (!Capacitor.isNativePlatform() ? getStoredWebAiToolsUntil() : null)
   );
+  const [pendingHold, setPendingHold] = useState<PendingWebAnalysisHold | null>(
+    () => (!Capacitor.isNativePlatform() ? getPendingAnalysisHold() : null)
+  );
+  const [isUnlockingHold, setIsUnlockingHold] = useState<boolean>(false);
 
   const refreshWebUser = async () => {
     if (Capacitor.isNativePlatform()) return;
     const profile = await webFetchMe();
     setWebUser(profile);
+  };
+
+  const unlockHoldWithCurrentAccess = async (
+    targetHold: PendingWebAnalysisHold,
+    targetDeviceId?: string
+  ): Promise<boolean> => {
+    const resolvedDeviceId =
+      targetDeviceId ||
+      deviceId ||
+      (typeof localStorage !== "undefined" ? localStorage.getItem(DEVICE_ID_KEY) || "" : "");
+    if (!resolvedDeviceId) return false;
+
+    setIsUnlockingHold(true);
+    setError(null);
+    try {
+      const { status, ok, json } = await unlockHeldWebAnalysis(targetHold.holdId, resolvedDeviceId);
+
+      if (status === 402) {
+        if (json?.error === "ENTITLEMENT_CONSUMED") {
+          clearEntitlementToken();
+          setHasSingleEntitlement(false);
+        }
+        setShowPremiumPrompt(false);
+        setIsWebPaywallOpen(true);
+        return false;
+      }
+
+      if (status === 403 && json?.error === "DAILY_LIMIT_REACHED") {
+        setError(
+          json?.message ||
+            "سقف روزانه اشتراک یک‌ساله شما تکمیل شده است. سهمیه روزانه شما فردا مجدداً شارژ خواهد شد."
+        );
+        await refreshWebUser();
+        return false;
+      }
+
+      if (status === 404 || status === 410) {
+        clearPendingAnalysisHold();
+        setPendingHold(null);
+        setError(
+          json?.message ||
+            "مهلت نگهداری تحلیل قبلی به پایان رسیده است. لطفاً ابلاغیه خود را مجدداً ارسال کنید."
+        );
+        return false;
+      }
+
+      if (!ok || !json?.success || !json?.data) {
+        throw new Error(json?.message || json?.error || "خطا در بازگشایی تحلیل ابلاغیه.");
+      }
+
+      clearPendingAnalysisHold();
+      setPendingHold(null);
+
+      if (json.accessMode === "entitlement") {
+        clearEntitlementToken();
+        setHasSingleEntitlement(false);
+      }
+
+      if (typeof json.ai_tools_until === "string" && json.ai_tools_until) {
+        saveWebAiToolsUntil(json.ai_tools_until);
+        setWebAiToolsUntil(json.ai_tools_until);
+      }
+
+      const finalFileName = json.fileName || targetHold.fileName;
+      const analysisData: JudicialNoticeAnalysis = json.data;
+      setIsSampleAnalysis(false);
+      setCurrentAnalysis(analysisData);
+      setCurrentFileName(finalFileName);
+      saveToHistory(analysisData, finalFileName, json.savedAnalysisId);
+      setLastAnalyzePayload(null);
+      setShowPremiumPrompt(false);
+      setIsWebPaywallOpen(false);
+      await refreshWebUser();
+      if (getStoredWebSession()?.access_token) {
+        await syncServerWebHistory();
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return true;
+    } catch (err: any) {
+      setError(err?.message || "خطا در بازگشایی تحلیل ذخیره‌شده.");
+      return false;
+    } finally {
+      setIsUnlockingHold(false);
+    }
   };
 
   const applyVerifiedWebPayment = async (statusRes: WebPaymentStatusResponse) => {
@@ -124,8 +217,13 @@ export default function App() {
       saveEntitlementToken(statusRes.entitlement_token);
       setHasSingleEntitlement(true);
       setCurrentAnalysis(null);
-    } else if (statusRes.product === "pack_10" || statusRes.product === "pack_5") {
+    } else if (statusRes.product === "pack_10" || statusRes.product === "pack_5" || statusRes.product === "annual") {
       await refreshWebUser();
+    }
+
+    const activeHold = pendingHold || getPendingAnalysisHold();
+    if (activeHold) {
+      await unlockHoldWithCurrentAccess(activeHold);
     }
   };
 
@@ -521,6 +619,27 @@ export default function App() {
           return;
         }
 
+        if (res.ok && json?.paymentRequiredToView && json?.holdId) {
+          const newHold: PendingWebAnalysisHold = {
+            holdId: String(json.holdId),
+            fileName: typeof json.fileName === "string" && json.fileName ? json.fileName : fileName,
+            title: String(json.preview?.title || fileName || "تحلیل آماده ابلاغیه"),
+            urgencyLevel:
+              json.preview?.urgencyLevel === "high" || json.preview?.urgencyLevel === "low"
+                ? json.preview.urgencyLevel
+                : "medium",
+            issuingAuthority: String(json.preview?.issuingAuthority || "مرجع قضایی"),
+            createdAt: new Date().toISOString(),
+          };
+          savePendingAnalysisHold(newHold);
+          setPendingHold(newHold);
+          setLastAnalyzePayload(null);
+          setShowPremiumPrompt(false);
+          setError(null);
+          setIsWebPaywallOpen(true);
+          return;
+        }
+
         if (!res.ok || !json?.success || !json?.data) {
           throw new Error(json?.message || json?.error || `خطا در تحلیل ابلاغیه قضایی (${res.status})`);
         }
@@ -757,8 +876,72 @@ export default function App() {
           </div>
         )}
 
+        {/* بنر آماده بودن تحلیل ابلاغیه در انتظار پرداخت / بازگشایی */}
+        {!Capacitor.isNativePlatform() && pendingHold && !currentAnalysis && (
+          <div
+            id="web-pending-hold-banner"
+            className="max-w-4xl mx-auto mb-6 p-4 sm:p-5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-950 shadow-xs animate-in fade-in"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="text-sm sm:text-base font-black text-blue-950">
+                    تحلیل ابلاغیه «{pendingHold.fileName}» انجام شد و آماده نمایش است
+                  </p>
+                  <p className="text-xs text-blue-800 leading-relaxed">
+                    موضوع: {pendingHold.title} ({pendingHold.issuingAuthority}) — برای مشاهده کامل تحلیل، پرداخت را تکمیل کنید یا از اعتبار حساب خود استفاده نمایید.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(hasSingleEntitlement ||
+                  (webUser && ((webUser.is_annual_active && webUser.daily_remaining > 0) || webUser.credits > 0))) ? (
+                  <button
+                    type="button"
+                    disabled={isUnlockingHold}
+                    onClick={() => unlockHoldWithCurrentAccess(pendingHold)}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isUnlockingHold ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>در حال بازگشایی...</span>
+                      </>
+                    ) : (
+                      <span>بازگشایی و مشاهده نتیجه</span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsWebPaywallOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>پرداخت و مشاهده نتیجه</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isUnlockingHold}
+                  onClick={() => {
+                    clearPendingAnalysisHold();
+                    setPendingHold(null);
+                  }}
+                  className="p-2 rounded-xl text-blue-800 hover:bg-blue-100 transition-colors cursor-pointer"
+                  title="حذف تحلیل آماده و ارسال فایل جدید"
+                  aria-label="حذف تحلیل آماده"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* بنر آماده بودن ۱ تحلیل تکی پرداخت‌شده در نسخه وب (پایدار پس از رفرش صفحه) */}
-        {!Capacitor.isNativePlatform() && hasSingleEntitlement && !currentAnalysis && (
+        {!Capacitor.isNativePlatform() && hasSingleEntitlement && !currentAnalysis && !pendingHold && (
           <div
             id="web-single-entitlement-banner"
             className="max-w-4xl mx-auto mb-6 p-4 sm:p-5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-950 shadow-xs animate-in fade-in"
@@ -1047,7 +1230,6 @@ export default function App() {
                   setAuthModalTab("login");
                   setIsAuthModalOpen(true);
                 }}
-                onOpenPrivacy={() => setIsPrivacyOpen(true)}
               />
             )}
           </>
@@ -1088,7 +1270,7 @@ export default function App() {
                 onClick={() => setIsPrivacyOpen(true)}
                 className="text-[#5A6D52] hover:text-[#3D4839] font-medium underline underline-offset-4 cursor-pointer"
               >
-                بیانیه حقوقی، قوانین خرید و حفظ حریم خصوصی
+                بیانیه حقوقی، سلب مسئولیت و حفظ حریم خصوصی
               </button>
             </div>
           </div>
@@ -1168,6 +1350,7 @@ export default function App() {
           deviceId={deviceId}
           webUser={webUser}
           hasSingleEntitlement={hasSingleEntitlement}
+          pendingHold={pendingHold}
           onRequireAuth={(product) => {
             setPendingWebProduct(product);
             setIsWebPaywallOpen(false);
@@ -1209,6 +1392,10 @@ export default function App() {
               paid_at: order.paid_at,
             });
             setCurrentAnalysis(null);
+            const activeHold = pendingHold || getPendingAnalysisHold();
+            if (activeHold) {
+              unlockHoldWithCurrentAccess(activeHold);
+            }
           }}
         />
       )}
@@ -1240,6 +1427,14 @@ export default function App() {
               setPendingWebProduct(null);
               setAutoTriggerWebProduct(targetProduct);
               setIsWebPaywallOpen(true);
+              return;
+            }
+            const activeHold = pendingHold || getPendingAnalysisHold();
+            const hasPaidQuota = Boolean(
+              (user.is_annual_active && user.daily_remaining > 0) || user.credits > 0
+            );
+            if (activeHold && hasPaidQuota) {
+              unlockHoldWithCurrentAccess(activeHold);
             }
           }}
           onPasswordUpdated={(msg) => {

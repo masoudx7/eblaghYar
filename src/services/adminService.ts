@@ -31,7 +31,7 @@ async function adminAuthorizedFetch(path: string, init: RequestInit = {}): Promi
 
   try {
     let res = await perform(token);
-    if (res.status === 401 && session.refresh_token) {
+    if ((res.status === 401 || res.status === 403) && session.refresh_token) {
       const refreshed = await webRefreshSession(session.refresh_token);
       if (refreshed?.session?.access_token) {
         res = await perform(refreshed.session.access_token);
@@ -39,7 +39,10 @@ async function adminAuthorizedFetch(path: string, init: RequestInit = {}): Promi
     }
     const data = await res.json().catch(() => null);
     if (!data) {
-      return { success: false, error: "پاسخ نامعتبر از سرور دریافت شد." };
+      return { success: false, error: `پاسخ نامعتبر از سرور دریافت شد (کد ${res.status}).` };
+    }
+    if (!res.ok && !data.error && data.message) {
+      return { ...data, success: false, error: data.message };
     }
     return data;
   } catch {

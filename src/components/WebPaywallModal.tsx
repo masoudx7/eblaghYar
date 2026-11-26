@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_WEB_PRODUCTS,
+  PendingWebAnalysisHold,
   WebProductKey,
   WebProductsMap,
   WebUserProfile,
@@ -27,6 +28,7 @@ interface WebPaywallModalProps {
   deviceId: string;
   webUser: WebUserProfile | null;
   hasSingleEntitlement: boolean;
+  pendingHold?: PendingWebAnalysisHold | null;
   onRequireAuth: (product: WebProductKey) => void;
   autoTriggerProduct?: WebProductKey | null;
   onAutoTriggerHandled?: () => void;
@@ -52,6 +54,7 @@ export const WebPaywallModal: React.FC<WebPaywallModalProps> = ({
   deviceId,
   webUser,
   hasSingleEntitlement,
+  pendingHold = null,
   onRequireAuth,
   autoTriggerProduct = null,
   onAutoTriggerHandled,
@@ -148,6 +151,13 @@ export const WebPaywallModal: React.FC<WebPaywallModalProps> = ({
           </button>
         </div>
 
+        {/* Pending pre-analyzed notice banner */}
+        {pendingHold && (
+          <div className="mb-4 p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-950 text-xs font-bold leading-relaxed">
+            تحلیل ابلاغیه «{pendingHold.fileName}» با موفقیت انجام شده و آماده است؛ بلافاصله پس از پرداخت، نتیجه کامل برای شما نمایش داده می‌شود.
+          </div>
+        )}
+
         {/* Ready single entitlement notice inside modal */}
         {hasSingleEntitlement && (
           <div className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs font-bold leading-relaxed">
@@ -211,7 +221,7 @@ export const WebPaywallModal: React.FC<WebPaywallModalProps> = ({
                 </>
               ) : (
                 <>
-                  <span>پرداخت و تحلیل</span>
+                  <span>{pendingHold ? "پرداخت و مشاهده تحلیل" : "پرداخت و تحلیل"}</span>
                   <ArrowLeft className="w-3.5 h-3.5" />
                 </>
               )}

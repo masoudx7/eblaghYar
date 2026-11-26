@@ -115,7 +115,7 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
     expect(afterRes.body.error).toBe("ENTITLEMENT_CONSUMED");
   });
 
-  it("automatically refunds credit and single entitlement token on Gemini failure or IRRELEVANT_CONTENT", async () => {
+  it("does NOT deduct credit or single entitlement token on Gemini failure or IRRELEVANT_CONTENT (post-success deduction)", async () => {
     const user = store.seedUser({ email: "refund@example.com", credits: 1 });
     const devId = crypto.randomUUID();
     const singleOrder = store.seedPayment({
@@ -125,7 +125,7 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
       amount_rials: WEB_PRODUCTS.single.amountRials,
     });
 
-    // 1) Irrelevant content -> 400 and credit refunded back to 1
+    // 1) Irrelevant content -> 400 and credit remains untouched at 1 without any reserve/analyze logs
     generateContentMock.mockResolvedValueOnce({
       text: JSON.stringify({
         isRelevant: false,
@@ -141,7 +141,7 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
     expect(irrelevantRes.body.error).toBe("IRRELEVANT_CONTENT");
     expect(store.tables.profiles.find((p) => p.id === user.id).credits).toBe(1);
 
-    // 2) Gemini API error -> 503/500 and guest single entitlement token is refunded back to entitlement_used=false!
+    // 2) Gemini API error -> 503/500 and guest single entitlement token remains unused (entitlement_used=false)
     generateContentMock.mockRejectedValueOnce(new Error("503 Service Unavailable quota exceeded"));
     const aiErrRes = await request(app)
       .post("/api/web/analyze")
@@ -151,7 +151,7 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
 
     expect(aiErrRes.status).toBeGreaterThanOrEqual(500);
     expect(singleOrder.entitlement_used).toBe(false);
-    expect(store.tables.web_usage_logs.some((l) => l.action === "refund")).toBe(true);
+    expect(store.tables.web_usage_logs.filter((l) => l.action === "reserve" || l.action === "analyze")).toHaveLength(0);
   });
 
   it("enforces 3/day Tehran quota on annual plan and returns 403 DAILY_LIMIT_REACHED on 4th request", async () => {
@@ -323,6 +323,17 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
       skipProfile: true,
     });
 
+    const expiredAdmin = await request(app)
+      .get("/api/admin/users")
+      .set("Authorization", "Bearer expired-token");
+    expect(expiredAdmin.status).toBe(401);
+
+    const nonAdmin = store.seedUser({ email: "notadmin@example.com", password: "UserPass123!" });
+    const forbiddenAdmin = await request(app)
+      .get("/api/admin/users")
+      .set("Authorization", `Bearer ${nonAdmin.accessToken}`);
+    expect(forbiddenAdmin.status).toBe(403);
+
     const listAdmin = await request(app)
       .get("/api/admin/users")
       .set("Authorization", `Bearer ${admin.accessToken}`);
@@ -379,5 +390,91 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
       });
     expect(dupReg.status).toBe(409);
     expect(dupReg.body.code).toBe("USER_ALREADY_EXISTS");
+  });
+
+  it("analyzes unpaid guest notice first, rejects irrelevant/failed uploads before payment, holds successful analysis server-side without leaking data, and unlocks after payment or member login", async () => {
+    const devId = crypto.randomUUID();
+
+    // 1) Guest uploads irrelevant notice -> 400 IRRELEVANT_CONTENT, NO hold created
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify({
+        isRelevant: false,
+        rejectionReason: "سند ارسالی ابلاغیه قضایی نیست.",
+      }),
+    });
+    const badGuest = await request(app)
+      .post("/api/web/analyze")
+      .set("x-device-id", devId)
+      .send({ rawText: "متن بی‌ربط", fileName: "bad.pdf" });
+    expect(badGuest.status).toBe(400);
+    expect(badGuest.body.error).toBe("IRRELEVANT_CONTENT");
+    expect(store.tables.web_analyze_idempotency).toHaveLength(0);
+
+    // 2) Guest uploads valid notice -> 200 with holdId & preview ONLY (full data withheld!)
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify(buildSampleNoticeAnalysis()),
+    });
+    const holdRes = await request(app)
+      .post("/api/web/analyze")
+      .set("x-device-id", devId)
+      .send({ rawText: "ابلاغیه واقعی دادسرا", fileName: "real-eblagh.pdf" });
+
+    expect(holdRes.status).toBe(200);
+    expect(holdRes.body.paymentRequiredToView).toBe(true);
+    expect(holdRes.body.holdId).toBeTruthy();
+    expect(holdRes.body.data).toBeUndefined();
+    expect(holdRes.body.preview.title).toBeTruthy();
+
+    const holdId = holdRes.body.holdId;
+
+    // 3) Attempting /unlock without payment returns 402
+    const unpaidUnlock = await request(app)
+      .post("/api/web/analyze/unlock")
+      .set("x-device-id", devId)
+      .send({ holdId });
+    expect(unpaidUnlock.status).toBe(402);
+
+    // 4) Other device cannot unlock someone else's hold (404)
+    const otherDev = crypto.randomUUID();
+    const otherSingle = store.seedPayment({
+      device_id: otherDev,
+      product: "single",
+      status: "paid",
+      amount_rials: WEB_PRODUCTS.single.amountRials,
+    });
+    const wrongOwnerUnlock = await request(app)
+      .post("/api/web/analyze/unlock")
+      .set("x-device-id", otherDev)
+      .set("x-entitlement-token", otherSingle.entitlement_token)
+      .send({ holdId });
+    expect(wrongOwnerUnlock.status).toBe(404);
+    expect(otherSingle.entitlement_used).toBe(false);
+
+    // 5) Paying single entitlement on same device unlocks held analysis atomically & grants 24h AI tools pass
+    const singleOrder = store.seedPayment({
+      device_id: devId,
+      product: "single",
+      status: "paid",
+      amount_rials: WEB_PRODUCTS.single.amountRials,
+    });
+    const paidUnlock = await request(app)
+      .post("/api/web/analyze/unlock")
+      .set("x-device-id", devId)
+      .set("x-entitlement-token", singleOrder.entitlement_token)
+      .send({ holdId });
+
+    expect(paidUnlock.status).toBe(200);
+    expect(paidUnlock.body.success).toBe(true);
+    expect(paidUnlock.body.data.title).toContain("احضاریه");
+    expect(paidUnlock.body.ai_tools_until).toBeTruthy();
+    expect(singleOrder.entitlement_used).toBe(true);
+
+    // 6) Replaying /unlock on same holdId returns cached unlockedResponse idempotently without charging again
+    const replayUnlock = await request(app)
+      .post("/api/web/analyze/unlock")
+      .set("x-device-id", devId)
+      .send({ holdId });
+    expect(replayUnlock.status).toBe(200);
+    expect(replayUnlock.body.data.title).toBe(paidUnlock.body.data.title);
   });
 });
