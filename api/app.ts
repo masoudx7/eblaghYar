@@ -2141,8 +2141,9 @@ async function verifyTurnstileIfEnabled(
   token: unknown,
   remoteIp: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const siteKey = process.env.TURNSTILE_SITE_KEY?.trim();
   const secretKey = process.env.TURNSTILE_SECRET_KEY?.trim();
-  if (!secretKey) {
+  if (!siteKey || !secretKey) {
     return { ok: true };
   }
 
@@ -2466,6 +2467,40 @@ function isEmailNotConfirmedError(err: any): boolean {
   return code === "email_not_confirmed" || msg.includes("email not confirmed");
 }
 
+function normalizeAuthEmail(rawEmail: unknown): string {
+  return String(rawEmail ?? "")
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function isSupabaseRateLimitError(err: any): boolean {
+  const code = String(err?.code || "").toLowerCase();
+  const status = Number(err?.status || 0);
+  const msg = String(err?.message || err?.error_description || err?.msg || "").toLowerCase();
+  return (
+    status === 429 ||
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    msg.includes("rate limit") ||
+    msg.includes("over_email_send_rate_limit") ||
+    msg.includes("only request this after") ||
+    msg.includes("too many requests") ||
+    msg.includes("security purposes, you can only request this after")
+  );
+}
+
+function isSupabaseUserAlreadyExistsError(err: any): boolean {
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || err?.error_description || err?.msg || "").toLowerCase();
+  return (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    msg.includes("user already registered") ||
+    msg.includes("already been registered")
+  );
+}
+
 function translateSupabaseAuthError(err: any, fallback = "خطا در عملیات احراز هویت. لطفاً دوباره تلاش کنید."): string {
   const code = String(err?.code || "").toLowerCase();
   const msg = String(err?.message || err?.error_description || err?.msg || "").toLowerCase();
@@ -2476,12 +2511,7 @@ function translateSupabaseAuthError(err: any, fallback = "خطا در عملیا
   if (code === "email_not_confirmed" || msg.includes("email not confirmed")) {
     return "ایمیل شما هنوز تأیید نشده است. لطفاً صندوق ورودی یا پوشه اسپم ایمیل خود را بررسی کرده و روی لینک تأیید کلیک کنید.";
   }
-  if (
-    code === "user_already_exists" ||
-    code === "email_exists" ||
-    msg.includes("user already registered") ||
-    msg.includes("already been registered")
-  ) {
+  if (isSupabaseUserAlreadyExistsError(err)) {
     return "حساب کاربری با این ایمیل قبلاً ثبت شده است. لطفاً وارد شوید یا از گزینه فراموشی رمز استفاده کنید.";
   }
   if (
@@ -2489,12 +2519,21 @@ function translateSupabaseAuthError(err: any, fallback = "خطا در عملیا
     code === "password_too_short" ||
     msg.includes("password should be at least") ||
     msg.includes("password should contain") ||
-    msg.includes("weak password")
+    msg.includes("weak password") ||
+    msg.includes("known to be weak") ||
+    msg.includes("easy to guess")
   ) {
-    return "رمز عبور باید حداقل ۸ کاراکتر و شامل ترکیب مطمئنی از حروف و اعداد باشد.";
+    return "رمز عبور باید حداقل ۸ کاراکتر و شامل ترکیب مطمئنی از حروف انگلیسی (کوچک و بزرگ) و اعداد باشد.";
   }
   if (code === "same_password" || msg.includes("different from the old password")) {
     return "رمز عبور جدید نباید با رمز عبور قبلی یکسان باشد.";
+  }
+  if (
+    code === "email_address_not_authorized" ||
+    msg.includes("not authorized") ||
+    msg.includes("cannot be used as it is not authorized")
+  ) {
+    return "ارسال ایمیل به این نشانی در تنظیمات فعلی سرویس ایمیل Supabase مجاز نیست (باید در Supabase بخش Custom SMTP تنظیم شود).";
   }
   if (
     code === "email_address_invalid" ||
@@ -2503,16 +2542,8 @@ function translateSupabaseAuthError(err: any, fallback = "خطا در عملیا
   ) {
     return "فرمت ایمیل واردشده معتبر نیست.";
   }
-  if (
-    code === "over_email_send_rate_limit" ||
-    code === "over_request_rate_limit" ||
-    msg.includes("rate limit") ||
-    msg.includes("over_email_send_rate_limit") ||
-    msg.includes("only request this after") ||
-    msg.includes("too many requests") ||
-    msg.includes("security purposes, you can only request this after")
-  ) {
-    return "تعداد درخواست‌ها بیش از حد مجاز است. لطفاً چند دقیقه دیگر دوباره تلاش کنید.";
+  if (isSupabaseRateLimitError(err)) {
+    return "سقف ارسال ایمیل یا تعداد درخواست‌ها موقتاً پر شده است. لطفاً چند دقیقه دیگر دوباره تلاش کنید (در پنل Supabase محدودیت پیش‌فرض بدون Custom SMTP برابر ۲ ایمیل در ساعت است).";
   }
   if (
     msg.includes("error sending confirmation email") ||
@@ -2520,7 +2551,10 @@ function translateSupabaseAuthError(err: any, fallback = "خطا در عملیا
     msg.includes("error sending magic link email") ||
     msg.includes("smtp")
   ) {
-    return "ارسال ایمیل تأیید از سوی سرور ایمیل انجام نشد. لطفاً دقایقی دیگر تلاش کنید یا از پنل مدیریت/تنظیمات ایمیل بررسی شود.";
+    return "ارسال ایمیل تأیید از سوی سرور ایمیل انجام نشد. لطفاً تنظیمات SMTP را در Supabase بررسی کنید یا دقایقی دیگر تلاش کنید.";
+  }
+  if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
+    return "آدرس بازگشت (Redirect URL) در تنظیمات احراز هویت Supabase ثبت نشده است.";
   }
   if (msg.includes("database error saving new user") || msg.includes("database error updating user")) {
     return "خطای پایگاه داده هنگام ثبت اطلاعات کاربر. لطفاً مطمئن شوید اسکریپت‌های SQL پروفایل در Supabase اجرا شده‌اند.";
@@ -2545,7 +2579,8 @@ function translateSupabaseAuthError(err: any, fallback = "خطا در عملیا
   ) {
     return "ثبت‌نام با ایمیل در حال حاضر غیرفعال است.";
   }
-  return fallback;
+  const safeCode = /^[a-z0-9_]{3,48}$/i.test(code) ? ` (کد: ${code})` : "";
+  return `${fallback}${safeCode}`;
 }
 
 function formatWebUserPayload(
@@ -2660,7 +2695,7 @@ apiRouter.post("/web/auth/register", webAuthMutationRateLimiter, async (req, res
     }
 
     const rawName = String(req.body?.fullName ?? req.body?.full_name ?? "").trim();
-    const email = String(req.body?.email ?? "").trim().toLowerCase();
+    const email = normalizeAuthEmail(req.body?.email);
     const password = String(req.body?.password ?? "");
 
     if (!rawName || rawName.length < 2 || rawName.length > 120) {
@@ -2700,8 +2735,24 @@ apiRouter.post("/web/auth/register", webAuthMutationRateLimiter, async (req, res
         status: (error as any)?.status,
         message: error.message,
       });
+      if (isSupabaseUserAlreadyExistsError(error)) {
+        return res.status(409).json({
+          success: false,
+          code: "USER_ALREADY_EXISTS",
+          error: "حساب کاربری با این ایمیل قبلاً ثبت شده است. لطفاً وارد شوید یا اگر ایمیل تأیید را دریافت نکرده‌اید، لینک تأیید را مجدداً ارسال کنید.",
+        });
+      }
+      if (isSupabaseRateLimitError(error)) {
+        return res.status(429).json({
+          success: false,
+          code: "RATE_LIMIT_EXCEEDED",
+          error: translateSupabaseAuthError(error),
+        });
+      }
+      const rawCode = String((error as any)?.code || "").trim();
       return res.status(400).json({
         success: false,
+        ...(rawCode ? { code: rawCode } : {}),
         error: translateSupabaseAuthError(error, "ثبت‌نام انجام نشد. لطفاً اطلاعات را بررسی کنید."),
       });
     }
@@ -2710,7 +2761,8 @@ apiRouter.post("/web/auth/register", webAuthMutationRateLimiter, async (req, res
     if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       return res.status(409).json({
         success: false,
-        error: "حساب کاربری با این ایمیل قبلاً ثبت شده است. لطفاً وارد شوید یا از بخش بازیابی رمز استفاده کنید.",
+        code: "USER_ALREADY_EXISTS",
+        error: "حساب کاربری با این ایمیل قبلاً ثبت شده است. لطفاً وارد شوید یا اگر ایمیل تأیید را دریافت نکرده‌اید، لینک تأیید را مجدداً ارسال کنید.",
       });
     }
 

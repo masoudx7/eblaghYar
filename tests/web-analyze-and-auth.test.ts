@@ -351,4 +351,33 @@ describe("Phase 3 & 5: Web Analyze Atomic Reserve/Refund, Annual Daily Quota, Au
       .send({ email: "orphan@example.com", password: "NewUserPass99!" });
     expect(loginUpdated.status).toBe(200);
   });
+
+  it("handles duplicate registration with USER_ALREADY_EXISTS, ignores Turnstile secret when site key missing, and strips invisible Unicode email chars", async () => {
+    // Only secret key set without site key -> config returns null and register does not deadlock
+    delete process.env.TURNSTILE_SITE_KEY;
+    process.env.TURNSTILE_SECRET_KEY = "0x4AAAAAAA_secret_only";
+
+    const cfg = await request(app).get("/api/web/config");
+    expect(cfg.status).toBe(200);
+    expect(cfg.body.turnstileSiteKey).toBeNull();
+
+    const firstReg = await request(app)
+      .post("/api/web/auth/register")
+      .send({
+        fullName: "مسعود",
+        email: "\u200cmasoud-test@example.com\u200f",
+        password: "StrongPassword123!",
+      });
+    expect(firstReg.status).toBe(201);
+
+    const dupReg = await request(app)
+      .post("/api/web/auth/register")
+      .send({
+        fullName: "مسعود",
+        email: "masoud-test@example.com",
+        password: "StrongPassword123!",
+      });
+    expect(dupReg.status).toBe(409);
+    expect(dupReg.body.code).toBe("USER_ALREADY_EXISTS");
+  });
 });

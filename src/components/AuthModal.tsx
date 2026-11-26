@@ -69,6 +69,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [turnstileLoadError, setTurnstileLoadError] = useState<boolean>(false);
   const [turnstileReloadTick, setTurnstileReloadTick] = useState<number>(0);
   const [showResendVerification, setShowResendVerification] = useState<boolean>(false);
+  const [showAlreadyExistsActions, setShowAlreadyExistsActions] = useState<boolean>(false);
   const [isResendingVerification, setIsResendingVerification] = useState<boolean>(false);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -81,6 +82,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setTurnstileToken(null);
       setTurnstileLoadError(false);
       setShowResendVerification(false);
+      setShowAlreadyExistsActions(false);
       if (initialTab === "recovery") {
         setPassword("");
         setConfirmPassword("");
@@ -224,12 +226,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     setTurnstileToken(null);
     setShowResendVerification(false);
+    setShowAlreadyExistsActions(false);
   };
 
-  const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  const normalizeEmail = (value: string) =>
+    value
+      .replace(/[\u200B-\u200F\uFEFF]/g, "")
+      .trim()
+      .toLowerCase();
+
+  const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value));
 
   const handleResendVerification = async () => {
-    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedEmail = normalizeEmail(email);
     if (!validateEmail(trimmedEmail)) {
       setErrorMsg("لطفاً ابتدا نشانی ایمیل معتبر خود را وارد کنید.");
       return;
@@ -245,6 +254,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await webResendVerification(trimmedEmail, turnstileToken);
       setSuccessMsg(res.message);
       setShowResendVerification(false);
+      setShowAlreadyExistsActions(false);
     } catch (err: any) {
       setErrorMsg(err?.message || "ارسال مجدد ایمیل تأیید ناموفق بود.");
     } finally {
@@ -285,8 +295,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedEmail = normalizeEmail(email);
     const trimmedName = fullName.trim();
+    setShowAlreadyExistsActions(false);
 
     if (!validateEmail(trimmedEmail)) {
       setErrorMsg("لطفاً یک نشانی ایمیل معتبر وارد کنید.");
@@ -347,6 +358,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg(err?.message || "خطا در ارتباط با سرور. لطفاً دوباره تلاش کنید.");
       if (err?.code === "EMAIL_NOT_CONFIRMED") {
         setShowResendVerification(true);
+      } else if (err?.code === "USER_ALREADY_EXISTS") {
+        setShowAlreadyExistsActions(true);
       }
       if (turnstileWidgetIdRef.current && window.turnstile) {
         try {
@@ -458,6 +471,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 >
                   {isResendingVerification && <Loader2 className="w-3 h-3 animate-spin" />}
                   <span>ارسال مجدد ایمیل تأیید</span>
+                </button>
+              </div>
+            )}
+            {showAlreadyExistsActions && activeTab === "register" && (
+              <div className="pt-1 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchTab("login")}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  رفتن به صفحه ورود
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={isResendingVerification}
+                  className="px-3 py-1.5 rounded-lg bg-[#8B4513] hover:bg-[#70360f] disabled:bg-slate-400 text-white text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  {isResendingVerification && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>ارسال مجدد لینک تأیید</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("forgot")}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-[#D8B4A6] text-[#8B4513] hover:bg-[#FAF8F5] text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  بازیابی رمز عبور
                 </button>
               </div>
             )}

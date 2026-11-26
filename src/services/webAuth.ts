@@ -206,11 +206,14 @@ function extractApiErrorMessage(data: any, res: Response, fallback: string): str
   if (typeof data?.message === "string" && data.message.trim()) {
     return data.message.trim();
   }
+  if (res.status === 403) {
+    return "درخواست توسط سپر امنیتی مسدود شد (کد ۴۰۳). لطفاً صفحه را رفرش کنید یا در صورت استفاده از فیلترشکن آن را تغییر دهید.";
+  }
   if (res.status === 429) {
     return "تعداد درخواست‌ها بیش از حد مجاز است. لطفاً دقایقی دیگر دوباره تلاش کنید.";
   }
   if (res.status >= 500) {
-    return "خطای موقت در سرور احراز هویت. لطفاً لحظاتی دیگر دوباره تلاش کنید.";
+    return `خطای موقت در سرور احراز هویت (کد ${res.status}). لطفاً لحظاتی دیگر دوباره تلاش کنید.`;
   }
   return fallback;
 }
