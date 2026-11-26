@@ -15,6 +15,7 @@ import { WebPaywallModal } from "./components/WebPaywallModal";
 import { AuthModal, AuthTab } from "./components/AuthModal";
 import { WebOrdersModal } from "./components/WebOrdersModal";
 import { AdminPanelModal } from "./components/AdminPanelModal";
+import { WebCatalogSection } from "./components/WebCatalogSection";
 import {
   JudicialNoticeAnalysis,
   AnalysisHistoryItem,
@@ -1030,11 +1031,26 @@ export default function App() {
         )}
 
         {!currentAnalysis ? (
-          <UploadZone
-            onAnalyze={handleAnalyze}
-            onSelectSample={handleSelectSample}
-            isLoading={isLoading}
-          />
+          <>
+            <UploadZone
+              onAnalyze={handleAnalyze}
+              onSelectSample={handleSelectSample}
+              isLoading={isLoading}
+            />
+            {!Capacitor.isNativePlatform() && (
+              <WebCatalogSection
+                deviceId={deviceId}
+                webUser={webUser}
+                hasSingleEntitlement={hasSingleEntitlement}
+                onRequireAuth={(product) => {
+                  setPendingWebProduct(product);
+                  setAuthModalTab("login");
+                  setIsAuthModalOpen(true);
+                }}
+                onOpenPrivacy={() => setIsPrivacyOpen(true)}
+              />
+            )}
+          </>
         ) : (
           <div className="space-y-8">
             <AnalysisResult
@@ -1059,12 +1075,20 @@ export default function App() {
                 سامانه هوشمند تحلیل و ساده‌سازی ابلاغیه قضایی
               </span>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              {!Capacitor.isNativePlatform() && (
+                <a
+                  href="mailto:info@tahlil-yar.ir"
+                  className="text-slate-600 hover:text-slate-900 font-medium"
+                >
+                  پشتیبانی: <span dir="ltr">info@tahlil-yar.ir</span>
+                </a>
+              )}
               <button
                 onClick={() => setIsPrivacyOpen(true)}
                 className="text-[#5A6D52] hover:text-[#3D4839] font-medium underline underline-offset-4 cursor-pointer"
               >
-                بیانیه حقوقی، سلب مسئولیت و حفظ حریم خصوصی
+                بیانیه حقوقی، قوانین خرید و حفظ حریم خصوصی
               </button>
             </div>
           </div>

@@ -77,7 +77,7 @@ export const WebPaywallModal: React.FC<WebPaywallModalProps> = ({
   const handleBuy = async (product: WebProductKey) => {
     setErrorMsg(null);
 
-    if (product === "pack_10" || product === "annual") {
+    if (product === "pack_5" || product === "pack_10" || product === "annual") {
       const session = getStoredWebSession();
       if (!webUser || !session?.access_token) {
         onRequireAuth(product);

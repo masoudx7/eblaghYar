@@ -97,10 +97,14 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-slate-900 mb-0.5">
-                ارتباطات امن و استاندارد
+                شرایط ارائه خدمات آنلاین، پرداخت و پشتیبانی
               </h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                تمامی ارتباطات رمزنگاری شده و مطابق با ضوابط امنیت داده‌ها و تجارت الکترونیکی انجام می‌پذیرد.
+                سرویس‌های تحلیل ابلاغیه بلافاصله پس از پرداخت موفق به‌صورت برخط فعال می‌شوند. در صورت بروز خطای فنی در پردازش یا نامرتبط بودن فایل ارسالی، اعتبار تحلیل به‌صورت خودکار به حساب کاربر بازگردانده می‌شود. برای پیگیری سفارش‌ها می‌توانید از بخش «پیگیری خرید» یا ایمیل رسمی پشتیبانی{" "}
+                <a href="mailto:info@tahlil-yar.ir" dir="ltr" className="font-bold text-blue-700 hover:underline">
+                  info@tahlil-yar.ir
+                </a>{" "}
+                اقدام نمایید.
               </p>
             </div>
           </div>

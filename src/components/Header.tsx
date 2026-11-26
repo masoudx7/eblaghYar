@@ -139,36 +139,52 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Web-only Paywall / Ready Entitlement Button */}
+          {/* Web-only Services & Pricing Scroll Link + Paywall Button */}
           {!isNative && onOpenWebPaywall && (
-            <button
-              id="web-paywall-btn"
-              type="button"
-              onClick={onOpenWebPaywall}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold rounded-xl border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                hasSingleEntitlement
-                  ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
-                  : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200"
-              }`}
-              title={
-                hasSingleEntitlement
-                  ? "۱ تحلیل تکی آماده استفاده است (کلیک برای مشاهده طرح‌ها)"
-                  : "خرید تحلیل تکی، بسته ۱۰ ابلاغی یا اشتراک سالیانه"
-              }
-            >
-              {hasSingleEntitlement ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
-                  <span>۱ تحلیل آماده</span>
-                </>
-              ) : (
-                <>
-                  <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-700 shrink-0" />
-                  <span className="hidden sm:inline">خرید تحلیل</span>
-                  <span className="sm:hidden">تعرفه</span>
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const section = document.getElementById("services-pricing");
+                  if (section) {
+                    section.scrollIntoView({ behavior: "smooth", block: "start" });
+                  } else {
+                    onOpenWebPaywall();
+                  }
+                }}
+                className="hidden md:flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>خدمات و تعرفه‌ها</span>
+              </button>
+              <button
+                id="web-paywall-btn"
+                type="button"
+                onClick={onOpenWebPaywall}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold rounded-xl border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  hasSingleEntitlement
+                    ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
+                    : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200"
+                }`}
+                title={
+                  hasSingleEntitlement
+                    ? "۱ تحلیل تکی آماده استفاده است (کلیک برای مشاهده طرح‌ها)"
+                    : "خرید تحلیل تکی، بسته ۵ یا ۱۰ عددی"
+                }
+              >
+                {hasSingleEntitlement ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
+                    <span>۱ تحلیل آماده</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-700 shrink-0" />
+                    <span className="hidden sm:inline">خرید تحلیل</span>
+                    <span className="sm:hidden">تعرفه</span>
+                  </>
+                )}
+              </button>
+            </>
           )}
 
           {hasActiveResult && (

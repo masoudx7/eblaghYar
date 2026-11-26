@@ -70,6 +70,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [turnstileReloadTick, setTurnstileReloadTick] = useState<number>(0);
   const [showResendVerification, setShowResendVerification] = useState<boolean>(false);
   const [showAlreadyExistsActions, setShowAlreadyExistsActions] = useState<boolean>(false);
+  const [confirmEmailAccuracy, setConfirmEmailAccuracy] = useState<boolean>(false);
   const [isResendingVerification, setIsResendingVerification] = useState<boolean>(false);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -83,6 +84,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setTurnstileLoadError(false);
       setShowResendVerification(false);
       setShowAlreadyExistsActions(false);
+      setConfirmEmailAccuracy(false);
       if (initialTab === "recovery") {
         setPassword("");
         setConfirmPassword("");
@@ -227,6 +229,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setTurnstileToken(null);
     setShowResendVerification(false);
     setShowAlreadyExistsActions(false);
+    setConfirmEmailAccuracy(false);
   };
 
   const normalizeEmail = (value: string) =>
@@ -313,6 +316,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setErrorMsg("رمز عبور باید حداقل ۸ کاراکتر باشد.");
         return;
       }
+      if (!confirmEmailAccuracy) {
+        setErrorMsg("لطفاً پیش از ثبت‌نام، تیک تأیید صحت نشانی ایمیل را فعال کنید.");
+        return;
+      }
     } else if (activeTab === "login") {
       if (!password) {
         setErrorMsg("لطفاً رمز عبور خود را وارد کنید.");
@@ -379,7 +386,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in"
       dir="rtl"
     >
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-[#E5E2D9] relative overflow-hidden text-right">
+      <div className="bg-white rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-[#E5E2D9] relative text-right">
         <div className="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r from-slate-900 via-blue-600 to-slate-800" />
 
         {/* Header */}
@@ -651,6 +658,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               )}
 
+              {activeTab === "register" && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200/90 space-y-2.5">
+                  <p className="text-[11.5px] leading-relaxed text-amber-950 font-medium">
+                    به منظور حفظ حریم خصوصی کاربران، ایمیل شما در زمان ثبت‌نام بدون ارسال کد تأیید ثبت می‌شود. لطفاً در نوشتن نشانی ایمیل خود دقت کنید؛ در صورت ثبت ایمیل اشتباه، امکان بازیابی حساب وجود نخواهد داشت و اعتبار شما از بین می‌رود.
+                  </p>
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={confirmEmailAccuracy}
+                      onChange={(e) => {
+                        setConfirmEmailAccuracy(e.target.checked);
+                        if (e.target.checked && errorMsg?.includes("تیک تأیید صحت")) {
+                          setErrorMsg(null);
+                        }
+                      }}
+                      disabled={isSubmitting}
+                      className="mt-0.5 w-4 h-4 rounded border-amber-400 text-slate-900 focus:ring-blue-500/30 cursor-pointer shrink-0"
+                    />
+                    <span className="text-xs font-bold text-slate-800 leading-snug">
+                      صحت نشانی ایمیل واردشده و مسئولیت عدم امکان بازیابی در صورت اشتباه بودن آن را تأیید می‌کنم.
+                    </span>
+                  </label>
+                </div>
+              )}
+
               {needsTurnstile && (
                 <div className="space-y-2 pt-1">
                   <div className="flex justify-center">
@@ -675,8 +707,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           <button
             type="submit"
-            disabled={isSubmitting}
-            className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-bold text-sm rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+            disabled={isSubmitting || (activeTab === "register" && !confirmEmailAccuracy)}
+            className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             {isSubmitting ? (
               <>
@@ -694,7 +726,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {activeTab === "register" && (
                   <>
                     <UserPlus className="w-4 h-4" />
-                    <span>ثبت‌نام و ارسال لینک تأیید</span>
+                    <span>تأیید و ثبت‌نام</span>
                   </>
                 )}
                 {activeTab === "forgot" && (
