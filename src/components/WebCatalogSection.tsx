@@ -4,8 +4,8 @@ import {
   Layers,
   Sparkles,
   Clock,
-  MessageSquareText,
-  FileSignature,
+  ListChecks,
+  BookOpen,
   CheckCircle2,
   ArrowLeft,
   Loader2,
@@ -149,24 +149,24 @@ export const WebCatalogSection: React.FC<WebCatalogSectionProps> = ({
 
           <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#EBE8E0] flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-              <MessageSquareText className="w-4 h-4" />
+              <ListChecks className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-[#3D3B38]">پرسش‌وپاسخ اختصاصی پرونده (۲۴ ساعته)</h3>
+              <h3 className="text-sm font-black text-[#3D3B38]">گام‌های اجرایی و هشدار عواقب عدم اقدام</h3>
               <p className="text-xs text-[#6B6862] mt-1 leading-relaxed">
-                پس از هر تحلیل، تا ۲۴ ساعت می‌توانید سوالات تکمیلی خود را درباره همان ابلاغیه در بخش گفتگو مطرح کنید.
+                ارائه برنامه اقدام قدم‌به‌قدم، مرجع یا سامانه مراجعه (دفاتر خدمات قضایی یا شعبه)، مدارک لازم و هشدار ریسک‌های احتمالی.
               </p>
             </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#EBE8E0] flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
-              <FileSignature className="w-4 h-4" />
+              <BookOpen className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-[#3D3B38]">تنظیم پیش‌نویس لایحه دفاعیه</h3>
+              <h3 className="text-sm font-black text-[#3D3B38]">توضیح اصطلاحات حقوقی و جزئیات پرونده</h3>
               <p className="text-xs text-[#6B6862] mt-1 leading-relaxed">
-                آماده‌سازی پیش‌نویس ساختاریافته لایحه متناسب با مفاد ابلاغیه جهت بررسی، تکمیل و استفاده در پرونده.
+                تشریح واژگان تخصصی ابلاغیه به زبان ساده به همراه استخراج شماره پرونده، شماره بایگانی، ردیف ابلاغ و نکات کلیدی پیگیری.
               </p>
             </div>
           </div>
@@ -228,7 +228,7 @@ export const WebCatalogSection: React.FC<WebCatalogSectionProps> = ({
                 </li>
                 <li className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>پرسش‌وپاسخ و پیش‌نویس لایحه (۲۴ ساعت)</span>
+                  <span>گام‌های اجرایی، مدارک لازم و شرح اصطلاحات حقوقی</span>
                 </li>
               </ul>
 
@@ -285,7 +285,7 @@ export const WebCatalogSection: React.FC<WebCatalogSectionProps> = ({
               <ul className="space-y-1.5 text-xs text-indigo-950/85 mb-4">
                 <li className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>۵ اعتبار تحلیل کامل + ابزار لایحه و گفتگو</span>
+                  <span>۵ اعتبار تحلیل کامل فایل PDF، تصویر یا متن</span>
                 </li>
                 <li className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
