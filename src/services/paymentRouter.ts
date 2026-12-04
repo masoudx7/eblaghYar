@@ -1,7 +1,8 @@
 // src/services/paymentRouter.ts
 import { Capacitor } from '@capacitor/core';
 import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
-import { getApiUrl } from '../utils/apiHelper';
+import { getApiUrl, safeFetchJson } from '../utils/apiHelper';
+import { ensureBillingConnected } from './billing';
 
 export type StoreType = 'bazaar' | 'web';
 
@@ -32,20 +33,19 @@ export const initDynamicBilling = async () => {
   }
 
   if (store === 'bazaar') {
-    try {
-      const RSA_PUBLIC_KEY = 'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
-      await (CafebazaarPoolakey.initialize as any)({ rsaPublicKey: RSA_PUBLIC_KEY });
-      console.log('✅ Cafe Bazaar billing initialized successfully');
-    } catch (e) {
-      console.error('Cafe Bazaar init error:', e);
-    }
+    await ensureBillingConnected();
   }
 };
 
 export const processDynamicPayment = async (
   productType: 'coins_5' | 'coins_15' | 'premium',
   deviceId: string
-): Promise<{ success: boolean; message?: string }> => {
+): Promise<{
+  success: boolean;
+  message?: string;
+  free_tokens?: number;
+  is_premium?: boolean;
+}> => {
   const store = getActiveStore();
   console.log(`🛒 Processing payment via [${store.toUpperCase()}] for product: ${productType}`);
 
@@ -75,15 +75,89 @@ export const processDynamicPayment = async (
       coins_15: 'coin_15_pack',
       premium: 'premium_1year',
     };
+    const coinCountMap: Record<string, number> = {
+      coins_5: 5,
+      coins_15: 15,
+    };
     const productId = productIdMap[productType];
+
     try {
+      const connected = await ensureBillingConnected();
+      if (!connected) {
+        throw new Error('اتصال به سرویس پرداخت کافه‌بازار برقرار نشد. لطفاً برنامه کافه‌بازار را بررسی و دوباره تلاش کنید.');
+      }
+
       const result = await CafebazaarPoolakey.purchaseProduct({
         productId,
         payload: 'user_' + deviceId + '_' + Date.now(),
       });
-      return { success: true };
+
+      if (result?.state === 'CANCELLED') {
+        throw new Error('CANCELLED');
+      }
+
+      if (!result || result.state !== 'PURCHASED' || !result.purchase?.purchaseToken) {
+        throw new Error('خرید در کافه‌بازار تکمیل نشد. در صورت کسر وجه، سکه به صورت خودکار بازیابی می‌شود.');
+      }
+
+      const purchaseToken = result.purchase.purchaseToken;
+
+      // 1. Credit the server FIRST so coins/premium are persisted in Supabase & backend
+      if (productType === 'premium') {
+        const serverRes = await safeFetchJson<{
+          success: boolean;
+          free_tokens?: number;
+          is_premium?: boolean;
+          message?: string;
+        }>('/api/activate-premium', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId,
+            purchaseToken,
+          }),
+        });
+
+        return {
+          success: true,
+          free_tokens: serverRes.free_tokens,
+          is_premium: true,
+          message: serverRes.message,
+        };
+      } else {
+        const coinCount = coinCountMap[productType] || 5;
+        const serverRes = await safeFetchJson<{
+          success: boolean;
+          free_tokens?: number;
+          is_premium?: boolean;
+          message?: string;
+        }>('/api/buy-coins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId,
+            coinCount,
+            productId,
+            purchaseToken,
+          }),
+        });
+
+        // 2. Only AFTER server credit succeeds, consume the coin pack in Cafe Bazaar
+        try {
+          await CafebazaarPoolakey.consumeProduct({ token: purchaseToken });
+        } catch (consumeErr) {
+          console.warn('Consume after server credit failed (will retry on next launch):', consumeErr);
+        }
+
+        return {
+          success: true,
+          free_tokens: serverRes.free_tokens,
+          is_premium: serverRes.is_premium,
+          message: serverRes.message,
+        };
+      }
     } catch (e: any) {
-      if (e.message === 'CANCELLED') {
+      if (e?.message === 'CANCELLED' || e?.code === 'CANCELLED') {
         throw new Error('CANCELLED');
       }
       throw e;

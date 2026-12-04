@@ -1,7 +1,7 @@
 // فایل: src/components/CoinPurchaseModal.tsx
 
 import React, { useState } from "react";
-import { Coins, Crown, Check, Sparkles, X, ShieldCheck } from "lucide-react";
+import { Coins, Crown, Check, Sparkles, X, ShieldCheck, AlertCircle } from "lucide-react";
 import { processDynamicPayment } from "../services/paymentRouter";
 
 interface CoinPurchaseModalProps {
@@ -27,6 +27,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 }) => {
   const [loadingType, setLoadingType] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -39,17 +40,23 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
     try {
       setLoadingType(productType);
       setSuccessMessage(null);
+      setErrorMessage(null);
 
       const result = await processDynamicPayment(productType, deviceId);
-
 
       if (result && result.success) {
         if (productType === 'premium') {
           setSuccessMessage("اکانت یک ساله (سقف ۳ تحلیل ابلاغیه در هر روز) با موفقیت فعال شد!");
-          onSuccessUpdate(freeTokens, true);
+          onSuccessUpdate(
+            typeof result.free_tokens === 'number' ? result.free_tokens : freeTokens,
+            true
+          );
         } else if (count) {
           setSuccessMessage(`با موفقیت ${toPersianDigits(count)} سکه (${packageName}) به حساب شما اضافه شد!`);
-          onSuccessUpdate(freeTokens + count, isPremium);
+          onSuccessUpdate(
+            typeof result.free_tokens === 'number' ? result.free_tokens : freeTokens + count,
+            typeof result.is_premium === 'boolean' ? result.is_premium : isPremium
+          );
         }
 
         setTimeout(() => {
@@ -59,8 +66,8 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
         }, 1500);
       }
     } catch (err: any) {
-      if (err.message !== 'CANCELLED') {
-        alert(err.message || "خطا در فرآیند پرداخت. لطفاً دوباره تلاش کنید.");
+      if (err?.message !== 'CANCELLED') {
+        setErrorMessage(err?.message || "خطا در فرآیند پرداخت. لطفاً دوباره تلاش کنید.");
       }
       setLoadingType(null);
     }
@@ -90,6 +97,13 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 
         {/* Gateway removed - only Bazaar supported */}
         
+        {errorMessage && (
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-800 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-in fade-in">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0"/>
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
         {successMessage && (
           <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-sm font-bold flex items-center gap-2 animate-in fade-in">
             <Check className="w-5 h-5 text-emerald-600 shrink-0"/>

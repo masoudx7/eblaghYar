@@ -1,35 +1,93 @@
 // src/services/billing.ts
 import { Capacitor } from '@capacitor/core';
 import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
+import { safeFetchJson } from '../utils/apiHelper';
 
-// ⬇️ کلید عمومی RSA را از پنل توسعه‌دهنده استور کپی و اینجا جایگزین کنید
-const RSA_PUBLIC_KEY = 'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
+export const BAZAAR_RSA_PUBLIC_KEY =
+  'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
 
 const BillingPlugin = CafebazaarPoolakey;
+let isInitialized = false;
+
+export const ensureBillingConnected = async (): Promise<boolean> => {
+  if (!Capacitor.isNativePlatform()) {
+    return false;
+  }
+  try {
+    const conn = await BillingPlugin.getConnectionState().catch(() => ({ state: 'NOT_INITIALIZED' }));
+    if (conn.state === 'CONNECTED') {
+      isInitialized = true;
+      return true;
+    }
+    const res = await BillingPlugin.initialize({ rsaPublicKey: BAZAAR_RSA_PUBLIC_KEY });
+    isInitialized = res.connected || res.state === 'CONNECTED';
+    return isInitialized;
+  } catch (error) {
+    console.error('❌ خطا در اتصال به استور کافه‌بازار:', error);
+    return false;
+  }
+};
 
 export const initBilling = async () => {
   if (!Capacitor.isNativePlatform()) {
     console.log('ℹ️ Web environment detected: Native billing plugin skipped.');
     return;
   }
+  const connected = await ensureBillingConnected();
+  if (connected) {
+    console.log('✅ اتصال به استور کافه‌بازار با موفقیت برقرار شد');
+  }
+};
+
+/**
+ * Recover any pending/unconsumed Cafe Bazaar purchases (e.g. if network dropped right after payment)
+ */
+export const syncPendingBazaarPurchases = async (deviceId: string): Promise<boolean> => {
+  if (!Capacitor.isNativePlatform() || !deviceId) {
+    return false;
+  }
   try {
-    await BillingPlugin.initialize({ rsaPublicKey: RSA_PUBLIC_KEY });
-    console.log('✅ اتصال به استور با موفقیت برقرار شد');
-    
-    // گوش دادن به تغییرات وضعیت خرید در تمام برنامه
-    BillingPlugin.addListener('purchaseStateChanged', (event: any) => {
-      console.log('وضعیت خرید تغییر کرد:', event.state);
-      
-      if (event.state === 'PURCHASED' && event.purchase) {
-        handleSuccessfulPurchase(event.purchase);
-      } else if (event.state === 'CANCELLED') {
-        console.log('کاربر از خرید انصراف داد');
-      } else if (event.state === 'FAILED') {
-        console.error('خرید ناموفق بود');
+    const connected = await ensureBillingConnected();
+    if (!connected) return false;
+
+    const info = await BillingPlugin.getPurchaseInfo();
+    const purchases = info?.purchases || [];
+    if (purchases.length === 0) return false;
+
+    let syncedAny = false;
+    for (const purchase of purchases) {
+      if (!purchase?.purchaseToken || !purchase?.productId) continue;
+
+      if (purchase.productId === 'coin_5_pack' || purchase.productId === 'coin_15_pack') {
+        const coinCount = purchase.productId === 'coin_15_pack' ? 15 : 5;
+        await safeFetchJson('/api/buy-coins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId,
+            coinCount,
+            productId: purchase.productId,
+            purchaseToken: purchase.purchaseToken,
+          }),
+        });
+        await BillingPlugin.consumeProduct({ token: purchase.purchaseToken });
+        syncedAny = true;
+      } else if (purchase.productId === 'premium_1year') {
+        await safeFetchJson('/api/activate-premium', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId,
+            purchaseToken: purchase.purchaseToken,
+          }),
+        });
+        syncedAny = true;
       }
-    });
+    }
+    return syncedAny;
   } catch (error) {
-    console.error('❌ خطا در اتصال به استور:', error);
+    console.warn('Pending Bazaar purchase sync skipped:', error);
+    return false;
   }
 };
 
@@ -38,31 +96,13 @@ export const buyProduct = async (productId: string) => {
     console.log('ℹ️ Web environment: simulating test purchase for product:', productId);
     return true;
   }
-  try {
-    const result = await BillingPlugin.purchaseProduct({
-      productId: productId,
-      payload: 'user_' + Date.now() // یک شناسه یکتا برای ردیابی
-    });
-    return result;
-  } catch (error) {
-    console.error('❌ خطا در شروع فرآیند خرید:', error);
-    throw error;
+  const connected = await ensureBillingConnected();
+  if (!connected) {
+    throw new Error('اتصال به برنامه کافه‌بازار برقرار نشد. لطفاً مطمئن شوید کافه‌بازار روی گوشی نصب و وارد حساب کاربری است.');
   }
-};
-
-const handleSuccessfulPurchase = async (purchase: any) => {
-  try {
-    console.log('پرداخت موفق، در حال تحویل کالا...', purchase.productId);
-    
-    // اگر محصول شما "مصرفی" است (مثل سکه یا الماس)، باید آن را Consume کنید
-    // تا کاربر بتواند دوباره آن را بخرد. اگر "غیرمصرفی" است (مثل حذف تبلیغ)، این خط را حذف کنید.
-    await BillingPlugin.consumeProduct({ token: purchase.purchaseToken });
-    
-    console.log('✅ محصول با موفقیت تحویل و مصرف شد:', purchase.productId);
-    
-    // ⬇️ اینجا منطق برنامه خود را فراخوانی کنید
-    // مثلاً: store.commit('addCoins', 100) یا ارسال درخواست به سرور خودتان
-  } catch (error) {
-    console.error('❌ خطا در مصرف (Consume) محصول:', error);
-  }
+  const result = await BillingPlugin.purchaseProduct({
+    productId,
+    payload: 'user_' + Date.now(),
+  });
+  return result;
 };

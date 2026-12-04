@@ -17,6 +17,7 @@ import {
 } from "./types";
 import { SampleNotice } from "./sampleData";
 import { getApiUrl } from "./utils/apiHelper";
+import { syncPendingBazaarPurchases } from "./services/billing";
 import { Scale, AlertCircle, ArrowUp, RefreshCcw, Crown, Sparkles, X } from "lucide-react";
 
 const HISTORY_STORAGE_KEY = "judicial_notice_analysis_history";
@@ -123,7 +124,14 @@ export default function App() {
         }
 
         setDeviceId(storedDeviceId);
-        fetchDeviceStatus(storedDeviceId, fingerprint);
+        await fetchDeviceStatus(storedDeviceId, fingerprint);
+
+        if (Capacitor.isNativePlatform()) {
+          const synced = await syncPendingBazaarPurchases(storedDeviceId);
+          if (synced) {
+            await fetchDeviceStatus(storedDeviceId, fingerprint);
+          }
+        }
       } catch (e) {
         console.error("Failed to initialize device ID/Preferences:", e);
         const generated = uuidv4();

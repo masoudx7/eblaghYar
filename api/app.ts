@@ -731,7 +731,9 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
 apiRouter.get("/device-status", async (req, res) => {
   try {
     const rawDeviceId = req.headers["x-device-id"];
+    const rawFingerprint = req.headers["x-device-fingerprint"];
     const deviceId = (Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId)?.trim();
+    const fingerprint = (Array.isArray(rawFingerprint) ? rawFingerprint[0] : rawFingerprint)?.trim();
 
     if (!deviceId) {
       return res.status(400).json({
@@ -747,11 +749,23 @@ apiRouter.get("/device-status", async (req, res) => {
 
     if (supabase) {
       try {
-        const { data: existingDevice, error: selectError } = await supabase
+        let { data: existingDevice, error: selectError } = await supabase
           .from("devices")
           .select("*")
           .eq("device_id", deviceId)
           .maybeSingle();
+
+        if (!existingDevice && fingerprint) {
+          const { data: fpDevice } = await supabase
+            .from("devices")
+            .select("*")
+            .eq("fingerprint", fingerprint)
+            .maybeSingle();
+
+          if (fpDevice) {
+            existingDevice = fpDevice;
+          }
+        }
 
         if (selectError) {
           if (
@@ -764,13 +778,22 @@ apiRouter.get("/device-status", async (req, res) => {
           } else if (selectError.code !== "PGRST116") {
             usedFallback = true;
           }
-        } else if (existingDevice) {
+        }
+
+        if (existingDevice) {
           device = existingDevice as DeviceRecord;
-        } else {
+          if (fingerprint && !device.fingerprint) {
+            await supabase
+              .from("devices")
+              .update({ fingerprint })
+              .eq("device_id", device.device_id);
+          }
+        } else if (!usedFallback) {
           const { data: newDevice, error: insertError } = await supabase
             .from("devices")
             .insert({
               device_id: deviceId,
+              fingerprint: fingerprint || null,
               free_tokens: 2,
               is_premium: false,
             })
@@ -791,7 +814,11 @@ apiRouter.get("/device-status", async (req, res) => {
     }
 
     if (usedFallback || !device) {
-      device = getInMemoryDevice(deviceId);
+      device = getInMemoryDevice(deviceId, fingerprint);
+    }
+
+    if (device && device.device_id !== deviceId) {
+      res.setHeader("x-canonical-device-id", device.device_id);
     }
 
     if (device.is_premium && device.premium_expires_at) {
@@ -836,6 +863,8 @@ apiRouter.get("/device-status", async (req, res) => {
   }
 });
 
+const processedPurchaseTokens = new Set<string>();
+
 // 2. Activate Premium Endpoint
 apiRouter.post("/activate-premium", async (req, res) => {
   try {
@@ -849,10 +878,11 @@ apiRouter.post("/activate-premium", async (req, res) => {
       });
     }
 
+    const cleanDeviceId = String(deviceId).trim();
     // محاسبه تاریخ انقضا (یک سال از تاریخ خرید)
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
-    const memDevice = getInMemoryDevice(deviceId);
+    const memDevice = getInMemoryDevice(cleanDeviceId);
     memDevice.is_premium = true;
     memDevice.premium_expires_at = expiresAt;
 
@@ -861,11 +891,18 @@ apiRouter.post("/activate-premium", async (req, res) => {
     try {
       const supabase = getSupabaseClient();
       if (supabase) {
+        const { data: existing } = await supabase
+          .from("devices")
+          .select("*")
+          .eq("device_id", cleanDeviceId)
+          .maybeSingle();
+
         const { data, error } = await supabase
           .from("devices")
           .upsert(
             {
-              device_id: deviceId,
+              device_id: cleanDeviceId,
+              free_tokens: existing && typeof existing.free_tokens === "number" ? existing.free_tokens : memDevice.free_tokens,
               is_premium: true,
               premium_expires_at: expiresAt,
             },
@@ -876,15 +913,22 @@ apiRouter.post("/activate-premium", async (req, res) => {
 
         if (!error && data) {
           savedData = data;
+          memDevice.free_tokens = data.free_tokens ?? memDevice.free_tokens;
         }
       }
     } catch (dbErr) {
       console.warn("Supabase upsert failed during activate-premium, using memory state:", dbErr);
     }
 
+    if (purchaseToken) {
+      processedPurchaseTokens.add(String(purchaseToken));
+    }
+
     return res.json({
       success: true,
       message: "نسخه پرمیوم یک‌ساله با موفقیت برای این دستگاه فعال شد.",
+      free_tokens: savedData?.free_tokens ?? memDevice.free_tokens,
+      is_premium: true,
       device: savedData,
     });
   } catch (err: any) {
@@ -900,8 +944,16 @@ apiRouter.post("/activate-premium", async (req, res) => {
 // 2.5. Buy Coins Endpoint
 apiRouter.post("/buy-coins", async (req, res) => {
   try {
-    const { deviceId, coinCount } = req.body || {};
-    const count = parseInt(coinCount, 10) || 5;
+    const { deviceId, coinCount, productId, purchaseToken } = req.body || {};
+
+    const productCoinsMap: Record<string, number> = {
+      coin_5_pack: 5,
+      coin_15_pack: 15,
+    };
+    const rawCount = productId && productCoinsMap[String(productId)]
+      ? productCoinsMap[String(productId)]
+      : parseInt(coinCount, 10);
+    const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.min(rawCount, 100) : 5;
 
     if (!deviceId) {
       return res.status(400).json({
@@ -911,7 +963,22 @@ apiRouter.post("/buy-coins", async (req, res) => {
       });
     }
 
-    const memDevice = getInMemoryDevice(deviceId);
+    const cleanDeviceId = String(deviceId).trim();
+    const tokenStr = purchaseToken ? String(purchaseToken).trim() : "";
+    const memDevice = getInMemoryDevice(cleanDeviceId);
+
+    // Prevent duplicate coin crediting if same Cafe Bazaar purchaseToken is retried
+    if (tokenStr && processedPurchaseTokens.has(tokenStr)) {
+      return res.json({
+        success: true,
+        alreadyProcessed: true,
+        message: "این خرید قبلاً در حساب شما ثبت شده است.",
+        free_tokens: memDevice.free_tokens,
+        is_premium: memDevice.is_premium,
+        device: memDevice,
+      });
+    }
+
     const currentTokens = typeof memDevice.free_tokens === "number" ? memDevice.free_tokens : 2;
     const newTokens = currentTokens + count;
     memDevice.free_tokens = newTokens;
@@ -921,22 +988,22 @@ apiRouter.post("/buy-coins", async (req, res) => {
     try {
       const supabase = getSupabaseClient();
       if (supabase) {
-        // First get existing or upsert
         const { data: existing } = await supabase
           .from("devices")
-          .select("free_tokens")
-          .eq("device_id", deviceId)
+          .select("free_tokens, is_premium")
+          .eq("device_id", cleanDeviceId)
           .maybeSingle();
 
-        const baseTokens = existing && typeof existing.free_tokens === "number" ? existing.free_tokens : currentTokens;
+        const baseTokens = existing && typeof existing.free_tokens === "number" ? existing.free_tokens : 2;
         const updatedTokens = baseTokens + count;
 
         const { data, error } = await supabase
           .from("devices")
           .upsert(
             {
-              device_id: deviceId,
+              device_id: cleanDeviceId,
               free_tokens: updatedTokens,
+              is_premium: existing?.is_premium ?? memDevice.is_premium ?? false,
             },
             { onConflict: "device_id" }
           )
@@ -946,16 +1013,22 @@ apiRouter.post("/buy-coins", async (req, res) => {
         if (!error && data) {
           savedData = data;
           memDevice.free_tokens = data.free_tokens;
+          memDevice.is_premium = data.is_premium;
         }
       }
     } catch (dbErr) {
       console.warn("Supabase upsert failed during buy-coins, using memory state:", dbErr);
     }
 
+    if (tokenStr) {
+      processedPurchaseTokens.add(tokenStr);
+    }
+
     return res.json({
       success: true,
       message: `${count} سکه با موفقیت به حساب شما اضافه شد.`,
       free_tokens: memDevice.free_tokens,
+      is_premium: memDevice.is_premium,
       device: savedData,
     });
   } catch (err: any) {
