@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   UploadCloud,
   FileText,
@@ -38,9 +38,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
   const [isEnhancingImage, setIsEnhancingImage] = useState(false);
   const [isImageEnhanced, setIsImageEnhanced] = useState(false);
   const [isPrivacyShieldActive, setIsPrivacyShieldActive] = useState(true);
+  const [isPreparingFile, setIsPreparingFile] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const clickLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoading) {
+      clickLockRef.current = false;
+    }
+  }, [isLoading]);
 
   // Helper to mask sensitive information (National ID, Phone numbers, case party names)
   const maskSensitiveText = (text: string): string => {
@@ -52,16 +60,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
     return masked;
   };
 
-  // Transparent client-side image compressor for high-res camera photos to stay safely within Vercel 4.5MB payload limit
+  // Client-side image compressor for fast uploads even on slow mobile networks
   const compressImageIfNeeded = (dataUrl: string, mimeType: string): Promise<string> => {
     return new Promise((resolve) => {
-      if (!mimeType.startsWith("image/") || dataUrl.length < 3.2 * 1024 * 1024) {
+      if (!mimeType.startsWith("image/") || dataUrl.length < 450 * 1024) {
         resolve(dataUrl);
         return;
       }
       const img = new Image();
       img.onload = () => {
-        const maxDim = 2048;
+        const maxDim = 1600;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -81,7 +89,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        let compressed = canvas.toDataURL("image/jpeg", 0.8);
+        if (compressed.length > 1.2 * 1024 * 1024) {
+          compressed = canvas.toDataURL("image/jpeg", 0.7);
+        }
+        resolve(compressed);
       };
       img.onerror = () => resolve(dataUrl);
       img.src = dataUrl;
@@ -168,28 +180,34 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
     const mime = file.type || (file.name.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
     setSelectedFileName(file.name);
     setSelectedMimeType(mime);
+    setIsPreparingFile(true);
 
     const reader = new FileReader();
     reader.onload = async () => {
-      const base64 = reader.result as string;
-      if (mime.startsWith("image/")) {
-        try {
-          const optimized = await compressImageIfNeeded(base64, mime);
-          setSelectedFileBase64(optimized);
-        } catch {
+      try {
+        const base64 = reader.result as string;
+        if (mime.startsWith("image/")) {
+          try {
+            const optimized = await compressImageIfNeeded(base64, mime);
+            setSelectedFileBase64(optimized);
+          } catch {
+            setSelectedFileBase64(base64);
+          }
+        } else {
+          if (file.size > 4.5 * 1024 * 1024) {
+            setFileError(
+              "حجم فایل PDF برای پردازش ابری بیش از ۴.۵ مگابایت است. لطفاً فایل با حجم کمتر یا تصویر صفحه‌ی اصلی ابلاغیه را بارگذاری کنید یا متن آن را در برگه «ورود مستقیم متن» قرار دهید."
+            );
+            return;
+          }
           setSelectedFileBase64(base64);
         }
-      } else {
-        if (file.size > 4.5 * 1024 * 1024) {
-          setFileError(
-            "حجم فایل PDF برای پردازش ابری بیش از ۴.۵ مگابایت است. لطفاً فایل با حجم کمتر یا تصویر صفحه‌ی اصلی ابلاغیه را بارگذاری کنید یا متن آن را در برگه «ورود مستقیم متن» قرار دهید."
-          );
-          return;
-        }
-        setSelectedFileBase64(base64);
+      } finally {
+        setIsPreparingFile(false);
       }
     };
     reader.onerror = () => {
+      setIsPreparingFile(false);
       setFileError("خطا در خواندن فایل. لطفاً مجدداً تلاش کنید.");
     };
     reader.readAsDataURL(file);
@@ -210,11 +228,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
   };
 
   const handleStartAnalysis = () => {
+    if (isLoading || isPreparingFile || clickLockRef.current) {
+      return;
+    }
+
     if (activeTab === "file") {
       if (!selectedFileBase64 || !selectedMimeType) {
         setFileError("لطفاً ابتدا فایل ابلاغیه را انتخاب کنید.");
         return;
       }
+      clickLockRef.current = true;
       onAnalyze(
         selectedFileBase64,
         selectedMimeType,
@@ -226,6 +249,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
         setFileError("لطفاً متن ابلاغیه را وارد کنید.");
         return;
       }
+      clickLockRef.current = true;
       const textToAnalyze = isPrivacyShieldActive
         ? maskSensitiveText(textInput.trim())
         : textInput.trim();
@@ -495,17 +519,22 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
           </div>
 
           {/* Dominant Primary Submit Button */}
-          <div className="mt-4">
+          <div className="mt-4 space-y-2">
             <button
               id="start-analysis-btn"
               onClick={handleStartAnalysis}
-              disabled={isLoading || (activeTab === "file" && !selectedFileBase64) || (activeTab === "text" && !textInput.trim())}
+              disabled={isLoading || isPreparingFile || (activeTab === "file" && !selectedFileBase64) || (activeTab === "text" && !textInput.trim())}
               className="w-full py-4 sm:py-5 px-8 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 hover:from-slate-800 hover:via-blue-900 hover:to-slate-800 active:bg-slate-950 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-lg sm:text-xl rounded-2xl shadow-2xl shadow-slate-900/40 border border-blue-500/30 transition-all disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-3 transform hover:-translate-y-0.5"
             >
               {isLoading ? (
                 <>
                   <Loader2 className="w-6 h-6 animate-spin text-blue-300" />
                   <span>در حال استخراج متن و تحلیل مواعد قانونی...</span>
+                </>
+              ) : isPreparingFile ? (
+                <>
+                  <Loader2 className="w-6 h-6 animate-spin text-blue-300" />
+                  <span>در حال بهینه‌سازی فایل برای ارسال سریع...</span>
                 </>
               ) : (
                 <>
@@ -515,6 +544,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
                 </>
               )}
             </button>
+            {isLoading && (
+              <p className="text-center text-xs text-slate-500 font-medium">
+                لطفاً تا پایان تحلیل صبر کنید و صفحه را نبندید؛ تنها ۱ سکه کسر می‌شود.
+              </p>
+            )}
           </div>
         </div>
       </div>

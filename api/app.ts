@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
@@ -221,7 +222,7 @@ export const checkDeviceAccess = async (
           supabase
             .from("devices")
             .update({ is_premium: false, premium_expires_at: null })
-            .eq("device_id", deviceId)
+            .eq("device_id", device.device_id)
             .then(null, () => {});
         }
       }
@@ -258,7 +259,7 @@ export const checkDeviceAccess = async (
 
     // d. در غیر این صورت، آبجکت دستگاه را به req.device و req.deviceId اضافه کرده و next() را صدا بزند
     req.device = device;
-    req.deviceId = deviceId;
+    req.deviceId = device.device_id || deviceId;
     next();
   } catch (err: any) {
     console.error("checkDeviceAccess unexpected error:", err);
@@ -410,7 +411,7 @@ const app = express();
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-id, x-device-fingerprint, X-Requested-With");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-id, x-device-fingerprint, x-request-id, X-Requested-With");
   res.setHeader("Access-Control-Expose-Headers", "x-canonical-device-id");
   if (req.method === "OPTIONS") {
     return res.status(200).end();
@@ -454,29 +455,109 @@ apiRouter.get("/health", (req, res) => {
 // API Endpoints
 // ==========================================
 
-// 1. Analyze Judicial Notice (with checkDeviceAccess middleware)
+interface CachedAnalysisEntry {
+  data: any;
+  quota: {
+    free_tokens: number;
+    is_premium: boolean;
+    daily_used: number;
+    daily_limit: number;
+    daily_remaining: number;
+  } | null;
+  expiresAt: number;
+}
+
+const inFlightAnalyses = new Map<string, Promise<{ data: any; quota: CachedAnalysisEntry["quota"] }>>();
+const recentCompletedAnalyses = new Map<string, CachedAnalysisEntry>();
+
+function pruneAnalysisCache() {
+  const now = Date.now();
+  for (const [k, v] of recentCompletedAnalyses.entries()) {
+    if (v.expiresAt <= now) {
+      recentCompletedAnalyses.delete(k);
+    }
+  }
+  if (recentCompletedAnalyses.size > 200) {
+    const firstKey = recentCompletedAnalyses.keys().next().value;
+    if (firstKey) recentCompletedAnalyses.delete(firstKey);
+  }
+}
+
+// 1. Analyze Judicial Notice (with checkDeviceAccess middleware + idempotency/single-flight lock)
 apiRouter.post("/analyze", checkDeviceAccess, async (req, res) => {
   try {
-    const { fileBase64, mimeType, rawText } = req.body || {};
+    const { fileBase64, mimeType, rawText, requestId: bodyRequestId } = req.body || {};
 
     if (!fileBase64 && !rawText) {
       return res.status(400).json({ error: "لطفاً فایل پی‌دی‌اف، تصویر ابلاغیه یا متن آن را ارسال کنید." });
     }
 
-    const ai = getGeminiClient();
-    const parts: any[] = [];
+    const canonicalDeviceId = req.device?.device_id || req.deviceId || "unknown";
+    const headerReqId = req.headers["x-request-id"];
+    const rawRequestId = (Array.isArray(headerReqId) ? headerReqId[0] : headerReqId) || bodyRequestId;
+    const cleanRequestId = rawRequestId ? String(rawRequestId).trim() : "";
 
-    if (fileBase64 && mimeType) {
-      const cleanBase64 = fileBase64.includes(",") ? fileBase64.split(",")[1] : fileBase64;
-      parts.push({
-        inlineData: {
-          mimeType: mimeType,
-          data: cleanBase64,
-        },
+    const contentPayload = fileBase64
+      ? `${mimeType || "file"}:${String(fileBase64)}`
+      : `text:${String(rawText)}`;
+    const contentHash = crypto
+      .createHash("sha256")
+      .update(`${canonicalDeviceId}:${contentPayload}`)
+      .digest("hex");
+
+    const reqKey = cleanRequestId ? `req:${canonicalDeviceId}:${cleanRequestId}` : "";
+    const contentKey = `hash:${contentHash}`;
+
+    pruneAnalysisCache();
+
+    // 1) If this exact requestId or exact same notice for this device just succeeded recently,
+    // return cached result without charging another coin!
+    const existingCached =
+      (reqKey ? recentCompletedAnalyses.get(reqKey) : undefined) ||
+      recentCompletedAnalyses.get(contentKey);
+
+    if (existingCached && existingCached.expiresAt > Date.now()) {
+      console.log(`[Analyze Dedup] Returning cached result for ${canonicalDeviceId} (0 extra tokens charged).`);
+      return res.json({
+        success: true,
+        deduplicated: true,
+        data: existingCached.data,
+        quota: existingCached.quota,
       });
     }
 
-    const promptText = `
+    // 2) If an identical analysis for this device is currently running, wait for it
+    // instead of running Gemini twice and charging 2+ coins!
+    const activeFlight =
+      (reqKey ? inFlightAnalyses.get(reqKey) : undefined) ||
+      inFlightAnalyses.get(contentKey);
+
+    if (activeFlight) {
+      console.log(`[Analyze Single-Flight] Joining in-flight analysis for ${canonicalDeviceId}.`);
+      const flightResult = await activeFlight;
+      return res.json({
+        success: true,
+        deduplicated: true,
+        data: flightResult.data,
+        quota: flightResult.quota,
+      });
+    }
+
+    const runAnalysisPromise = (async (): Promise<{ data: any; quota: CachedAnalysisEntry["quota"] }> => {
+      const ai = getGeminiClient();
+      const parts: any[] = [];
+
+      if (fileBase64 && mimeType) {
+        const cleanBase64 = fileBase64.includes(",") ? fileBase64.split(",")[1] : fileBase64;
+        parts.push({
+          inlineData: {
+            mimeType: mimeType,
+            data: cleanBase64,
+          },
+        });
+      }
+
+      const promptText = `
 لطفاً این ابلاغیه / سند قضایی را به صورت کامل و دقیق بخوانید و تحلیل حقوقی آن را در قالب ساختار JSON خواسته شده با زبان فارسی روان و ساده استخراج کنید.
 
 مهم: حتماً بررسی کنید که آیا سند یا متن ارسالی کاربر واقعاً یک ابلاغیه قضایی، اخطاریه، احضاریه، رأی، دادنامه، شکواییه یا سند حقوقی/قضایی است یا خیر. اگر سند نامربوط است (مثل عکس شخصی، تصویر غذا، متن غیرقضایی، سوال متفرقه و غیره)، مقدار isRelevant را برابر false قرار داده و در rejectionReason دلیل آن را به وضوح ذکر کنید (مثلاً: «این تصویر/متن ارتباطی با ابلاغیه‌ها یا اسناد قضایی ندارد و قابل تحلیل نیست.»).
@@ -486,7 +567,7 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
 اطمینان حاصل کنید که تمام بخش‌ها به طور کامل، دقیق و قابل فهم برای یک فرد غیرحقوقی پر شوند.
 `;
 
-    parts.push({ text: promptText });
+      parts.push({ text: promptText });
 
     const response = await generateWithFallbackAndRetry(ai, {
       model: "gemini-4-hydrogen",
@@ -633,32 +714,52 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
     const parsedData = cleanAndParseJSON(responseText);
 
     if (parsedData.isRelevant === false) {
-      return res.status(400).json({
-        success: false,
-        error: "IRRELEVANT_CONTENT",
-        message: parsedData.rejectionReason || "متن یا تصویر ارسالی مرتبط با ابلاغیه‌ها، اخطاریه‌ها یا اسناد قضایی نیست. لطفاً تصویر ابلاغیه سامانه ثنا، دادنامه یا اخطاریه قضایی معتبر را ارسال کنید.",
-      });
+      const irrelevantErr: any = new Error(
+        parsedData.rejectionReason ||
+          "متن یا تصویر ارسالی مرتبط با ابلاغیه‌ها، اخطاریه‌ها یا اسناد قضایی نیست. لطفاً تصویر ابلاغیه سامانه ثنا، دادنامه یا اخطاریه قضایی معتبر را ارسال کنید."
+      );
+      irrelevantErr.status = 400;
+      irrelevantErr.code = "IRRELEVANT_CONTENT";
+      throw irrelevantErr;
     }
 
-    // مدیریت مصرف و سهمیه
-    if (req.device && req.deviceId) {
+    let updatedQuota: CachedAnalysisEntry["quota"] = null;
+
+    // مدیریت مصرف و سهمیه (با بازخوانی آخرین مقدار از دیتابیس برای جلوگیری از تداخل همزمان)
+    if (req.device && canonicalDeviceId) {
       try {
-        const devId = req.deviceId;
+        const devId = canonicalDeviceId;
         const today = getTodayDateString();
         const supabase = getSupabaseClient();
 
-        if (req.device.is_premium) {
-          // برای اکانت دائم: افزایش شمارنده روزانه
-          if (req.device.last_analysis_date !== today) {
-            req.device.daily_analyses_count = 1;
-            req.device.last_analysis_date = today;
-          } else {
-            req.device.daily_analyses_count = (req.device.daily_analyses_count || 0) + 1;
+        let latestFreeTokens = typeof req.device.free_tokens === "number" ? req.device.free_tokens : 2;
+        let latestIsPremium = Boolean(req.device.is_premium);
+        let latestDailyCount = req.device.daily_analyses_count || 0;
+        let latestDate = req.device.last_analysis_date || today;
+
+        if (supabase) {
+          const { data: freshDev } = await supabase
+            .from("devices")
+            .select("free_tokens, is_premium, daily_analyses_count, last_analysis_date")
+            .eq("device_id", devId)
+            .maybeSingle();
+
+          if (freshDev) {
+            if (typeof freshDev.free_tokens === "number") latestFreeTokens = freshDev.free_tokens;
+            if (typeof freshDev.is_premium === "boolean") latestIsPremium = freshDev.is_premium;
+            if (typeof freshDev.daily_analyses_count === "number") latestDailyCount = freshDev.daily_analyses_count;
+            if (freshDev.last_analysis_date) latestDate = freshDev.last_analysis_date;
           }
+        }
+
+        if (latestIsPremium) {
+          const nextDailyCount = latestDate !== today ? 1 : latestDailyCount + 1;
+          req.device.daily_analyses_count = nextDailyCount;
+          req.device.last_analysis_date = today;
 
           const memDevice = inMemoryDevices.get(devId);
           if (memDevice) {
-            memDevice.daily_analyses_count = req.device.daily_analyses_count;
+            memDevice.daily_analyses_count = nextDailyCount;
             memDevice.last_analysis_date = today;
           }
 
@@ -666,16 +767,22 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
             await supabase
               .from("devices")
               .update({
-                daily_analyses_count: req.device.daily_analyses_count,
+                daily_analyses_count: nextDailyCount,
                 last_analysis_date: today,
               })
               .eq("device_id", devId);
           }
-          console.log(`[Device Auth] Premium device ${devId} daily count: ${req.device.daily_analyses_count}/3`);
+          updatedQuota = {
+            free_tokens: latestFreeTokens,
+            is_premium: true,
+            daily_used: nextDailyCount,
+            daily_limit: 3,
+            daily_remaining: Math.max(0, 3 - nextDailyCount),
+          };
+          console.log(`[Device Auth] Premium device ${devId} daily count: ${nextDailyCount}/3`);
         } else {
-          // برای اکانت عادی: کسر ۱ توکن از سهمیه رایگان
-          const currentTokens = typeof req.device.free_tokens === "number" ? req.device.free_tokens : 2;
-          const remainingTokens = Math.max(0, currentTokens - 1);
+          // کسر دقیقاً ۱ سکه
+          const remainingTokens = Math.max(0, latestFreeTokens - 1);
           req.device.free_tokens = remainingTokens;
 
           const memDevice = inMemoryDevices.get(devId);
@@ -698,6 +805,13 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
                 });
             }
           }
+          updatedQuota = {
+            free_tokens: remainingTokens,
+            is_premium: false,
+            daily_used: latestDailyCount,
+            daily_limit: 3,
+            daily_remaining: Math.max(0, 3 - latestDailyCount),
+          };
           console.log(`[Device Auth] Device ${devId} token used. Remaining: ${remainingTokens}`);
         }
       } catch (logErr) {
@@ -705,8 +819,40 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
       }
     }
 
-    return res.json({ success: true, data: parsedData });
+    return { data: parsedData, quota: updatedQuota };
+    })();
+
+    inFlightAnalyses.set(contentKey, runAnalysisPromise);
+    if (reqKey) inFlightAnalyses.set(reqKey, runAnalysisPromise);
+
+    try {
+      const result = await runAnalysisPromise;
+      const now = Date.now();
+      recentCompletedAnalyses.set(contentKey, {
+        data: result.data,
+        quota: result.quota,
+        expiresAt: now + 5 * 60 * 1000, // 5 min protection against duplicate taps/slow-network retries
+      });
+      if (reqKey) {
+        recentCompletedAnalyses.set(reqKey, {
+          data: result.data,
+          quota: result.quota,
+          expiresAt: now + 15 * 60 * 1000, // 15 min protection for same clientRequestId
+        });
+      }
+      return res.json({ success: true, data: result.data, quota: result.quota });
+    } finally {
+      inFlightAnalyses.delete(contentKey);
+      if (reqKey) inFlightAnalyses.delete(reqKey);
+    }
   } catch (error: any) {
+    if (error?.code === "IRRELEVANT_CONTENT") {
+      return res.status(400).json({
+        success: false,
+        error: "IRRELEVANT_CONTENT",
+        message: error.message,
+      });
+    }
     console.error("Error analyzing notice:", error);
     const errMsg = String(error?.message || "");
     const isUnavailable =

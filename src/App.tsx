@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { Capacitor } from "@capacitor/core";
 import { SplashScreen } from "@capacitor/splash-screen";
@@ -90,6 +90,8 @@ export default function App() {
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [isDefenseDraftOpen, setIsDefenseDraftOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const isAnalyzingRef = useRef<boolean>(false);
+  const analysisRequestIdRef = useRef<string | null>(null);
 
   // 1. Device-based Anonymous Auth Initialization with Fingerprint & Preferences (survives reinstall)
   useEffect(() => {
@@ -227,13 +229,34 @@ export default function App() {
     fileBase64: string | null,
     mimeType: string | null,
     rawText: string | null,
-    fileName: string
+    fileName: string,
+    isRetry = false
   ) => {
+    // قفل همزمان برای جلوگیری از ارسال درخواست تکراری با چند بار کلیک
+    if (isAnalyzingRef.current) {
+      return;
+    }
+    isAnalyzingRef.current = true;
     setIsLoading(true);
     setError(null);
     setShowPremiumPrompt(false);
     setCurrentFileName(fileName);
+
+    const isSamePayload =
+      lastAnalyzePayload &&
+      lastAnalyzePayload.fileBase64 === fileBase64 &&
+      lastAnalyzePayload.mimeType === mimeType &&
+      lastAnalyzePayload.rawText === rawText;
+
+    if (!isRetry || !isSamePayload || !analysisRequestIdRef.current) {
+      analysisRequestIdRef.current = uuidv4();
+    }
+    const requestId = analysisRequestIdRef.current;
+
     setLastAnalyzePayload({ fileBase64, mimeType, rawText, fileName });
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 75000);
 
     try {
       // اطمینان از وجود شناسه دستگاه
@@ -248,15 +271,17 @@ export default function App() {
         setDeviceId(currentDeviceId);
       }
 
-      // ارسال درخواست به همراه هدر x-device-id و x-device-fingerprint
+      // ارسال درخواست به همراه هدر x-device-id، x-device-fingerprint و x-request-id
       const res = await fetch(getApiUrl("/api/analyze"), {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           "x-device-id": currentDeviceId,
+          "x-request-id": requestId,
           ...(deviceFingerprint ? { "x-device-fingerprint": deviceFingerprint } : {}),
         },
-        body: JSON.stringify({ fileBase64, mimeType, rawText }),
+        body: JSON.stringify({ fileBase64, mimeType, rawText, requestId }),
       });
 
       const json = await res.json().catch(() => null);
@@ -283,27 +308,41 @@ export default function App() {
       setCurrentAnalysis(analysisData);
       saveToHistory(analysisData, fileName);
       setLastAnalyzePayload(null);
+      analysisRequestIdRef.current = null;
+
+      if (json.quota) {
+        if (typeof json.quota.free_tokens === "number") setFreeTokens(json.quota.free_tokens);
+        if (typeof json.quota.is_premium === "boolean") setIsPremium(json.quota.is_premium);
+        if (typeof json.quota.daily_remaining === "number") setDailyRemaining(json.quota.daily_remaining);
+        if (typeof json.quota.daily_used === "number") setDailyUsed(json.quota.daily_used);
+      }
       await fetchDeviceStatus(currentDeviceId);
 
       // انتقال به ابتدای صفحه جهت مشاهده تحلیل
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: any) {
       console.error("Analyze error:", err);
-      setError(err.message || "متأسفانه در تحلیل ابلاغیه خطایی رخ داد. لطفاً مجدداً امتحان کنید.");
+      if (err?.name === "AbortError") {
+        setError("سرعت اینترنت بسیار پایین است و زمان پاسخ سرور به پایان رسید. لطفاً دکمه «تلاش مجدد» را بزنید (سکه اضافه کسر نمی‌شود).");
+      } else {
+        setError(err.message || "متأسفانه در تحلیل ابلاغیه خطایی رخ داد. لطفاً مجدداً امتحان کنید.");
+      }
     } finally {
+      clearTimeout(timeoutId);
+      isAnalyzingRef.current = false;
       setIsLoading(false);
     }
   };
 
   const handleRetryAnalyze = () => {
-    if (lastAnalyzePayload) {
-      handleAnalyze(
-        lastAnalyzePayload.fileBase64,
-        lastAnalyzePayload.mimeType,
-        lastAnalyzePayload.rawText,
-        lastAnalyzePayload.fileName
-      );
-    }
+    if (isAnalyzingRef.current || !lastAnalyzePayload) return;
+    handleAnalyze(
+      lastAnalyzePayload.fileBase64,
+      lastAnalyzePayload.mimeType,
+      lastAnalyzePayload.rawText,
+      lastAnalyzePayload.fileName,
+      true
+    );
   };
 
   const handleBuyPremium = () => {
