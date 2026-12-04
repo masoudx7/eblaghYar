@@ -1,6 +1,7 @@
 // src/services/paymentRouter.ts
 import { Capacitor } from '@capacitor/core';
 import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
+import { getApiUrl } from '../utils/apiHelper';
 
 export type StoreType = 'bazaar' | 'web';
 
@@ -50,7 +51,7 @@ export const processDynamicPayment = async (
 
   if (store === 'web') {
     try {
-      const res = await fetch('/api/payment/zarinpal/request', {
+      const res = await fetch(getApiUrl('/api/payment/zarinpal/request'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productType, deviceId }),

@@ -3,6 +3,8 @@
  * Includes automatic retry for transient dev server restarts / proxy warmups.
  */
 
+import { Capacitor } from "@capacitor/core";
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function getApiUrl(input: RequestInfo | URL): RequestInfo | URL {
@@ -13,14 +15,15 @@ export function getApiUrl(input: RequestInfo | URL): RequestInfo | URL {
       return `${cleanBase}${input}`;
     }
 
-    // In Capacitor native mobile environment, use production backend
+    // In Capacitor native mobile environment, use dedicated API domain behind Cloudflare
     const isCapacitor =
-      typeof window !== "undefined" &&
-      typeof (window as any)?.Capacitor?.isNativePlatform === "function" &&
-      (window as any)?.Capacitor?.isNativePlatform();
+      Capacitor.isNativePlatform() ||
+      (typeof window !== "undefined" &&
+        typeof (window as any)?.Capacitor?.isNativePlatform === "function" &&
+        (window as any)?.Capacitor?.isNativePlatform());
 
     if (isCapacitor) {
-      return `https://eblagh-yar.vercel.app${input}`;
+      return `https://api.tahlil-yar.ir${input}`;
     }
 
     // In web browser (dev server, preview, or production domain), use relative path

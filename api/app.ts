@@ -298,8 +298,7 @@ const getGeminiClient = () => {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const FALLBACK_MODELS = [
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
+  "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
 ];
 
@@ -411,7 +410,8 @@ const app = express();
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-id, X-Requested-With");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-id, x-device-fingerprint, X-Requested-With");
+  res.setHeader("Access-Control-Expose-Headers", "x-canonical-device-id");
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
@@ -489,7 +489,7 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
     parts.push({ text: promptText });
 
     const response = await generateWithFallbackAndRetry(ai, {
-      model: "gemini-3.7-flash",
+      model: "gemini-4-hydrogen",
       contents: { parts },
       config: {
         systemInstruction: IRANIAN_LEGAL_SYSTEM_PROMPT,
@@ -1021,7 +1021,7 @@ ${attachedEvidences && attachedEvidences.length > 0 ? attachedEvidences.join(" -
 `;
 
     const response = await generateWithFallbackAndRetry(ai, {
-      model: "gemini-3.7-flash",
+      model: "gemini-4-hydrogen",
       contents: { parts: [{ text: prompt }] },
       config: {
         systemInstruction: IRANIAN_LEGAL_SYSTEM_PROMPT,
@@ -1149,7 +1149,7 @@ ${sectionPromptSnippet}
     });
 
     const response = await generateWithFallbackAndRetry(ai, {
-      model: "gemini-3.7-flash",
+      model: "gemini-4-hydrogen",
       contents: formattedContents,
       config: {
         systemInstruction: systemPromptWithContext,
@@ -1206,7 +1206,7 @@ apiRouter.post("/payment/zarinpal/request", async (req, res) => {
     if (merchantId === "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" || process.env.NODE_ENV !== "production") {
       const mockAuthority = "A00000000000000000000000000" + Date.now();
       zarinpalMockPending.set(mockAuthority, { deviceId, productType });
-      const paymentUrl = `${req.protocol}://${req.get("host")}/api/payment/zarinpal/verify?Authority=${mockAuthority}&Status=OK&deviceId=${deviceId}&productType=${productType}`;
+      const paymentUrl = `/api/payment/zarinpal/verify?Authority=${mockAuthority}&Status=OK&deviceId=${encodeURIComponent(deviceId)}&productType=${encodeURIComponent(productType)}`;
       return res.json({ success: true, paymentUrl });
     }
 
@@ -1231,7 +1231,7 @@ apiRouter.post("/payment/zarinpal/request", async (req, res) => {
     }
   } catch (e: any) {
     console.error("Zarinpal request error:", e);
-    const fallbackUrl = `${req.protocol}://${req.get("host")}/api/payment/zarinpal/verify?Status=OK&Authority=TEST_${Date.now()}&deviceId=${req.body?.deviceId}&productType=${req.body?.productType}`;
+    const fallbackUrl = `/api/payment/zarinpal/verify?Status=OK&Authority=TEST_${Date.now()}&deviceId=${encodeURIComponent(String(req.body?.deviceId || ""))}&productType=${encodeURIComponent(String(req.body?.productType || "coins_5"))}`;
     return res.json({ success: true, paymentUrl: fallbackUrl });
   }
 });
@@ -1276,11 +1276,7 @@ apiRouter.get("/payment/zarinpal/verify", async (req, res) => {
         });
       }
     } else {
-      let memDev = inMemoryDevices.get(targetDeviceId);
-      if (!memDev) {
-        memDev = { device_id: targetDeviceId, free_tokens: 2, is_premium: false };
-        inMemoryDevices.set(targetDeviceId, memDev);
-      }
+      const memDev = getInMemoryDevice(targetDeviceId);
       memDev.free_tokens += tokensToAdd;
       if (makePremium) memDev.is_premium = true;
     }
