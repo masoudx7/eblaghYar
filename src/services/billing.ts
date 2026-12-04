@@ -42,7 +42,7 @@ export const initBilling = async () => {
 /**
  * Recover any pending/unconsumed Cafe Bazaar purchases (e.g. if network dropped right after payment)
  */
-export const syncPendingBazaarPurchases = async (deviceId: string): Promise<boolean> => {
+export const syncPendingBazaarPurchases = async (deviceId: string, fingerprint?: string): Promise<boolean> => {
   if (!Capacitor.isNativePlatform() || !deviceId) {
     return false;
   }
@@ -54,6 +54,11 @@ export const syncPendingBazaarPurchases = async (deviceId: string): Promise<bool
     const purchases = info?.purchases || [];
     if (purchases.length === 0) return false;
 
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (fingerprint) {
+      headers['x-device-fingerprint'] = fingerprint;
+    }
+
     let syncedAny = false;
     for (const purchase of purchases) {
       if (!purchase?.purchaseToken || !purchase?.productId) continue;
@@ -62,12 +67,13 @@ export const syncPendingBazaarPurchases = async (deviceId: string): Promise<bool
         const coinCount = purchase.productId === 'coin_15_pack' ? 15 : 5;
         await safeFetchJson('/api/buy-coins', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             deviceId,
             coinCount,
             productId: purchase.productId,
             purchaseToken: purchase.purchaseToken,
+            fingerprint,
           }),
         });
         await BillingPlugin.consumeProduct({ token: purchase.purchaseToken });
@@ -75,10 +81,11 @@ export const syncPendingBazaarPurchases = async (deviceId: string): Promise<bool
       } else if (purchase.productId === 'premium_1year') {
         await safeFetchJson('/api/activate-premium', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             deviceId,
             purchaseToken: purchase.purchaseToken,
+            fingerprint,
           }),
         });
         syncedAny = true;

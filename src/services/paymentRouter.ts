@@ -39,7 +39,8 @@ export const initDynamicBilling = async () => {
 
 export const processDynamicPayment = async (
   productType: 'coins_5' | 'coins_15' | 'premium',
-  deviceId: string
+  deviceId: string,
+  fingerprint?: string
 ): Promise<{
   success: boolean;
   message?: string;
@@ -102,6 +103,11 @@ export const processDynamicPayment = async (
 
       const purchaseToken = result.purchase.purchaseToken;
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (fingerprint) {
+        headers['x-device-fingerprint'] = fingerprint;
+      }
+
       // 1. Credit the server FIRST so coins/premium are persisted in Supabase & backend
       if (productType === 'premium') {
         const serverRes = await safeFetchJson<{
@@ -111,10 +117,11 @@ export const processDynamicPayment = async (
           message?: string;
         }>('/api/activate-premium', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             deviceId,
             purchaseToken,
+            fingerprint,
           }),
         });
 
@@ -133,12 +140,13 @@ export const processDynamicPayment = async (
           message?: string;
         }>('/api/buy-coins', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             deviceId,
             coinCount,
             productId,
             purchaseToken,
+            fingerprint,
           }),
         });
 

@@ -39,7 +39,29 @@ export default function App() {
   const [dailyUsed, setDailyUsed] = useState<number>(0);
   const [isCoinModalOpen, setIsCoinModalOpen] = useState<boolean>(false);
 
-  const fetchDeviceStatus = async (devId: string, fp?: string) => {
+  const syncHistoryToCloud = async (devId: string, fp: string, items: AnalysisHistoryItem[]) => {
+    if (!devId) return;
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "x-device-id": devId,
+      };
+      if (fp) headers["x-device-fingerprint"] = fp;
+      await fetch(getApiUrl("/api/history"), {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ items: items.slice(0, 20) }),
+      });
+    } catch (e) {
+      console.warn("Cloud history sync skipped:", e);
+    }
+  };
+
+  const fetchDeviceStatus = async (
+    devId: string,
+    fp?: string
+  ): Promise<{ deviceId: string; history?: AnalysisHistoryItem[] }> => {
+    let resolvedId = devId;
     try {
       const headers: Record<string, string> = {
         "x-device-id": devId,
@@ -50,33 +72,35 @@ export default function App() {
       const res = await fetch(getApiUrl("/api/device-status"), {
         headers,
       });
-      const canonicalId = res.headers.get("x-canonical-device-id");
+      const headerCanonicalId = res.headers.get("x-canonical-device-id");
+      const data = await res.json().catch(() => null);
+      const canonicalId = headerCanonicalId || data?.device_id;
+
       if (canonicalId && canonicalId !== devId) {
+        resolvedId = canonicalId;
         setDeviceId(canonicalId);
         localStorage.setItem(DEVICE_ID_KEY, canonicalId);
         if (Capacitor.isNativePlatform()) {
           Preferences.set({ key: DEVICE_ID_KEY, value: canonicalId }).catch(() => {});
         }
-        devId = canonicalId;
       }
 
-      const data = await res.json().catch(() => null);
       if (data && data.success) {
         if (typeof data.free_tokens === "number") setFreeTokens(data.free_tokens);
         if (typeof data.is_premium === "boolean") setIsPremium(data.is_premium);
         if (typeof data.daily_remaining === "number") setDailyRemaining(data.daily_remaining);
         if (typeof data.daily_used === "number") setDailyUsed(data.daily_used);
+        return {
+          deviceId: resolvedId,
+          history: Array.isArray(data.history) ? data.history : undefined,
+        };
       }
     } catch (e) {
       console.warn("Failed to fetch device status:", e);
     }
+    return { deviceId: resolvedId };
   };
 
-  useEffect(() => {
-    if (deviceId) {
-      fetchDeviceStatus(deviceId, deviceFingerprint);
-    }
-  }, [deviceId]);
   const [showPremiumPrompt, setShowPremiumPrompt] = useState<boolean>(false);
   const [dismissedLowTokenWarning, setDismissedLowTokenWarning] = useState<boolean>(false);
   const [lastAnalyzePayload, setLastAnalyzePayload] = useState<{
@@ -93,7 +117,7 @@ export default function App() {
   const isAnalyzingRef = useRef<boolean>(false);
   const analysisRequestIdRef = useRef<string | null>(null);
 
-  // 1. Device-based Anonymous Auth Initialization with Fingerprint & Preferences (survives reinstall)
+  // 1. Device-based Anonymous Auth Initialization with Fingerprint, Preferences & Cloud History Sync (survives reinstall)
   useEffect(() => {
     async function initDevice() {
       try {
@@ -107,31 +131,72 @@ export default function App() {
         }
 
         let fingerprint = "web_browser";
+        let androidIdentifier = "";
         try {
           const info = await Device.getInfo();
           const deviceIdInfo = await Device.getId();
-          fingerprint = `${info.manufacturer || 'unknown'}_${info.model || 'unknown'}_${info.platform || 'web'}_${deviceIdInfo.identifier || 'id'}`;
+          androidIdentifier = deviceIdInfo?.identifier || "";
+          fingerprint = `${info.manufacturer || 'unknown'}_${info.model || 'unknown'}_${info.platform || 'web'}_${androidIdentifier || 'id'}`;
         } catch (e) {
           fingerprint = `web_${navigator.userAgent.substring(0, 40)}`;
         }
         setDeviceFingerprint(fingerprint);
 
+        // On Android, fallback to deterministic ANDROID_ID-based ID when local storage was wiped by uninstall
         if (!storedDeviceId) {
-          storedDeviceId = uuidv4();
+          storedDeviceId =
+            Capacitor.isNativePlatform() && androidIdentifier
+              ? `android_${androidIdentifier}`
+              : uuidv4();
         }
 
-        localStorage.setItem(DEVICE_ID_KEY, storedDeviceId);
+        const statusResult = await fetchDeviceStatus(storedDeviceId, fingerprint);
+        const canonicalId = statusResult.deviceId || storedDeviceId;
+
+        localStorage.setItem(DEVICE_ID_KEY, canonicalId);
         if (Capacitor.isNativePlatform()) {
-          await Preferences.set({ key: DEVICE_ID_KEY, value: storedDeviceId });
+          await Preferences.set({ key: DEVICE_ID_KEY, value: canonicalId });
+        }
+        setDeviceId(canonicalId);
+
+        // Merge local history with cloud history so history survives uninstall/reinstall
+        let localItems: AnalysisHistoryItem[] = [];
+        try {
+          const savedLocal = localStorage.getItem(HISTORY_STORAGE_KEY);
+          if (savedLocal) {
+            const parsed = JSON.parse(savedLocal);
+            if (Array.isArray(parsed)) localItems = parsed;
+          }
+        } catch {}
+
+        const cloudItems = Array.isArray(statusResult.history) ? statusResult.history : [];
+        if (cloudItems.length > 0 || localItems.length > 0) {
+          const merged: AnalysisHistoryItem[] = [];
+          const seenKeys = new Set<string>();
+          for (const item of [...localItems, ...cloudItems]) {
+            if (!item || !item.analysis) continue;
+            const dedupKey = `${item.fileName || ""}::${item.summary || ""}`;
+            if (!seenKeys.has(dedupKey)) {
+              seenKeys.add(dedupKey);
+              merged.push(item);
+            }
+          }
+          const finalHistory = merged.slice(0, 20);
+          setHistory(finalHistory);
+          try {
+            localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(finalHistory));
+          } catch {}
+
+          // If local had items missing in cloud (e.g., upgrade from older app), back them up to cloud
+          if (localItems.length > cloudItems.length) {
+            syncHistoryToCloud(canonicalId, fingerprint, finalHistory);
+          }
         }
 
-        setDeviceId(storedDeviceId);
-        await fetchDeviceStatus(storedDeviceId, fingerprint);
-
         if (Capacitor.isNativePlatform()) {
-          const synced = await syncPendingBazaarPurchases(storedDeviceId);
+          const synced = await syncPendingBazaarPurchases(canonicalId, fingerprint);
           if (synced) {
-            await fetchDeviceStatus(storedDeviceId, fingerprint);
+            await fetchDeviceStatus(canonicalId, fingerprint);
           }
         }
       } catch (e) {
@@ -281,7 +346,7 @@ export default function App() {
           "x-request-id": requestId,
           ...(deviceFingerprint ? { "x-device-fingerprint": deviceFingerprint } : {}),
         },
-        body: JSON.stringify({ fileBase64, mimeType, rawText, requestId }),
+        body: JSON.stringify({ fileBase64, mimeType, rawText, fileName, requestId }),
       });
 
       const json = await res.json().catch(() => null);
@@ -375,7 +440,7 @@ export default function App() {
 
   const handleClearHistory = () => {
     const confirmed = window.confirm(
-      "آیا مطمئن هستید که می‌خواهید تمام تاریخچه تحلیل‌های خود را پاک کنید؟\n\n(توجه: موجودی سکه و اشتراک پرمیوم شما دست‌نخورده باقی خواهد ماند و این عمل فقط سوابق ذخیره‌شده روی مرورگر را پاک می‌کند.)"
+      "آیا مطمئن هستید که می‌خواهید تمام تاریخچه تحلیل‌های خود را پاک کنید؟\n\n(توجه: موجودی سکه و اشتراک پرمیوم شما دست‌نخورده باقی خواهد ماند و این عمل سوابق ابری و محلی را پاک می‌کند.)"
     );
     if (confirmed) {
       setHistory([]);
@@ -383,6 +448,9 @@ export default function App() {
         localStorage.removeItem(HISTORY_STORAGE_KEY);
       } catch (e) {
         console.error(e);
+      }
+      if (deviceId) {
+        syncHistoryToCloud(deviceId, deviceFingerprint, []);
       }
     }
   };
@@ -394,6 +462,9 @@ export default function App() {
       localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
     } catch (e) {
       console.error(e);
+    }
+    if (deviceId) {
+      syncHistoryToCloud(deviceId, deviceFingerprint, updated);
     }
   };
 
@@ -594,6 +665,7 @@ export default function App() {
         isOpen={isCoinModalOpen}
         onClose={() => setIsCoinModalOpen(false)}
         deviceId={deviceId}
+        deviceFingerprint={deviceFingerprint}
         isPremium={isPremium}
         freeTokens={freeTokens}
         dailyRemaining={dailyRemaining}
@@ -602,7 +674,7 @@ export default function App() {
           setFreeTokens(tokens);
           setIsPremium(premium);
           setShowPremiumPrompt(false);
-          if (deviceId) fetchDeviceStatus(deviceId);
+          if (deviceId) fetchDeviceStatus(deviceId, deviceFingerprint);
         }}
       />
 

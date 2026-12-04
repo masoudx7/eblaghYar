@@ -8,6 +8,7 @@ interface CoinPurchaseModalProps {
   isOpen: boolean;
   onClose: () => void;
   deviceId: string;
+  deviceFingerprint?: string;
   isPremium: boolean;
   freeTokens: number;
   dailyRemaining?: number;
@@ -19,6 +20,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
   isOpen,
   onClose,
   deviceId,
+  deviceFingerprint,
   isPremium,
   freeTokens,
   dailyRemaining = 3,
@@ -42,7 +44,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
       setSuccessMessage(null);
       setErrorMessage(null);
 
-      const result = await processDynamicPayment(productType, deviceId);
+      const result = await processDynamicPayment(productType, deviceId, deviceFingerprint);
 
       if (result && result.success) {
         if (productType === 'premium') {

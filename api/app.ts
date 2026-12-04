@@ -109,6 +109,213 @@ function getSupabaseClient(): SupabaseClient | null {
 }
 
 // ==========================================
+// Cloud History Storage (Supabase Storage) + In-Memory Fallback
+// ==========================================
+
+const HISTORY_BUCKET = "eblaghyar-history";
+const inMemoryHistory = new Map<string, any[]>();
+let historyBucketInitPromise: Promise<boolean> | null = null;
+
+async function ensureHistoryBucket(supabase: SupabaseClient): Promise<boolean> {
+  if (!historyBucketInitPromise) {
+    historyBucketInitPromise = (async () => {
+      try {
+        const { data: existing } = await supabase.storage.getBucket(HISTORY_BUCKET);
+        if (existing) return true;
+        const { error } = await supabase.storage.createBucket(HISTORY_BUCKET, {
+          public: false,
+        });
+        if (error && !String(error.message || "").toLowerCase().includes("already exists")) {
+          console.warn("[History Storage] createBucket warning:", error.message);
+          return false;
+        }
+        return true;
+      } catch (e) {
+        console.warn("[History Storage] ensureHistoryBucket failed:", e);
+        return false;
+      }
+    })();
+  }
+  return historyBucketInitPromise;
+}
+
+function getSafeHistoryKey(deviceId: string): string {
+  return `${deviceId.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`;
+}
+
+async function loadDeviceHistory(supabase: SupabaseClient | null, deviceId: string): Promise<any[]> {
+  const cached = inMemoryHistory.get(deviceId);
+  if (!supabase) {
+    return cached || [];
+  }
+  try {
+    const ready = await ensureHistoryBucket(supabase);
+    if (!ready) return cached || [];
+
+    const { data, error } = await supabase.storage
+      .from(HISTORY_BUCKET)
+      .download(getSafeHistoryKey(deviceId));
+
+    if (error || !data) {
+      return cached || [];
+    }
+    const text = await data.text();
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) {
+      const normalized = parsed.slice(0, 20);
+      inMemoryHistory.set(deviceId, normalized);
+      return normalized;
+    }
+  } catch (e) {
+    // Not found or parse error -> fallback
+  }
+  return cached || [];
+}
+
+async function saveDeviceHistory(supabase: SupabaseClient | null, deviceId: string, items: any[]): Promise<void> {
+  const normalized = (Array.isArray(items) ? items : []).slice(0, 20);
+  inMemoryHistory.set(deviceId, normalized);
+  if (!supabase) return;
+
+  try {
+    const ready = await ensureHistoryBucket(supabase);
+    if (!ready) return;
+
+    const payload = Buffer.from(JSON.stringify(normalized), "utf-8");
+    const { error } = await supabase.storage
+      .from(HISTORY_BUCKET)
+      .upload(getSafeHistoryKey(deviceId), payload, {
+        upsert: true,
+        contentType: "application/json",
+      });
+    if (error) {
+      console.warn("[History Storage] save warning:", error.message);
+    }
+  } catch (e) {
+    console.warn("[History Storage] save failed:", e);
+  }
+}
+
+// ==========================================
+// Canonical Device Resolution (Survives Reinstalls & Duplicate Rows)
+// ==========================================
+
+async function resolveOrCreateDevice(
+  supabase: SupabaseClient | null,
+  deviceId: string,
+  fingerprint?: string
+): Promise<{ device: DeviceRecord; usedFallback: boolean }> {
+  const cleanFp = fingerprint && fingerprint !== "web_browser" ? fingerprint.trim() : "";
+  let device: DeviceRecord | null = null;
+  let usedFallback = false;
+
+  if (supabase) {
+    try {
+      let existingDevice: DeviceRecord | null = null;
+      const { data: byIdRows, error: selectError } = await supabase
+        .from("devices")
+        .select("*")
+        .eq("device_id", deviceId)
+        .order("created_at", { ascending: true })
+        .limit(1);
+
+      if (byIdRows && byIdRows.length > 0) {
+        existingDevice = byIdRows[0] as DeviceRecord;
+      }
+
+      if (selectError) {
+        if (
+          selectError.code === "PGRST205" ||
+          selectError.code === "42P01" ||
+          selectError.message?.includes("schema cache") ||
+          selectError.message?.includes("does not exist")
+        ) {
+          usedFallback = true;
+        }
+      }
+
+      // Check by fingerprint if not found by device_id, OR if current row looks like an untouched duplicate
+      const looksLikeUntouchedRow =
+        existingDevice &&
+        existingDevice.free_tokens === 2 &&
+        !existingDevice.is_premium &&
+        (!existingDevice.daily_analyses_count || existingDevice.daily_analyses_count === 0);
+
+      if ((!existingDevice || looksLikeUntouchedRow) && cleanFp && !usedFallback) {
+        const { data: fpRows } = await supabase
+          .from("devices")
+          .select("*")
+          .eq("fingerprint", cleanFp)
+          .order("is_premium", { ascending: false })
+          .order("free_tokens", { ascending: false })
+          .order("created_at", { ascending: true })
+          .limit(1);
+
+        if (fpRows && fpRows.length > 0) {
+          const fpBest = fpRows[0] as DeviceRecord;
+          if (!existingDevice) {
+            existingDevice = fpBest;
+          } else if (
+            fpBest.device_id !== existingDevice.device_id &&
+            (fpBest.is_premium || fpBest.free_tokens !== 2 || (fpBest.daily_analyses_count || 0) > 0)
+          ) {
+            existingDevice = fpBest;
+          }
+        }
+      }
+
+      if (existingDevice) {
+        device = existingDevice;
+        if (cleanFp && !device.fingerprint) {
+          await supabase
+            .from("devices")
+            .update({ fingerprint: cleanFp })
+            .eq("device_id", device.device_id);
+          device.fingerprint = cleanFp;
+        }
+      } else if (!usedFallback) {
+        const { data: insertedRows, error: insertError } = await supabase
+          .from("devices")
+          .insert({
+            device_id: deviceId,
+            fingerprint: cleanFp || null,
+            free_tokens: 2,
+            is_premium: false,
+          })
+          .select()
+          .limit(1);
+
+        if (insertError || !insertedRows || insertedRows.length === 0) {
+          // Concurrent insert race: re-fetch
+          const { data: retryRows } = await supabase
+            .from("devices")
+            .select("*")
+            .eq("device_id", deviceId)
+            .limit(1);
+          if (retryRows && retryRows.length > 0) {
+            device = retryRows[0] as DeviceRecord;
+          } else {
+            usedFallback = true;
+          }
+        } else {
+          device = insertedRows[0] as DeviceRecord;
+        }
+      }
+    } catch {
+      usedFallback = true;
+    }
+  } else {
+    usedFallback = true;
+  }
+
+  if (usedFallback || !device) {
+    device = getInMemoryDevice(deviceId, cleanFp || undefined);
+  }
+
+  return { device, usedFallback };
+}
+
+// ==========================================
 // Device-based Access Middleware with Fingerprint Persistence
 // ==========================================
 
@@ -133,80 +340,7 @@ export const checkDeviceAccess = async (
     }
 
     const supabase = getSupabaseClient();
-    let device: DeviceRecord | null = null;
-    let usedFallback = false;
-
-    if (supabase) {
-      try {
-        // b. دستگاه را در جدول devices جستجو کند (ابتدا با device_id)
-        let { data: existingDevice, error: selectError } = await supabase
-          .from("devices")
-          .select("*")
-          .eq("device_id", deviceId)
-          .maybeSingle();
-
-        // اگر با device_id پیدا نشد اما fingerprint وجود داشت (حالت نصب مجدد اپ)
-        if (!existingDevice && fingerprint) {
-          const { data: fpDevice, error: fpError } = await supabase
-            .from("devices")
-            .select("*")
-            .eq("fingerprint", fingerprint)
-            .maybeSingle();
-
-          if (fpDevice) {
-            existingDevice = fpDevice;
-          }
-        }
-
-        if (selectError && selectError.code !== "PGRST116") {
-          if (
-            selectError.code === "PGRST205" ||
-            selectError.code === "42P01" ||
-            selectError.message?.includes("schema cache") ||
-            selectError.message?.includes("does not exist")
-          ) {
-            usedFallback = true;
-          }
-        }
-
-        if (existingDevice) {
-          device = existingDevice as DeviceRecord;
-          // اگر اثر انگشت دستگاه ثبت نشده بود، آن را بروزرسانی کن
-          if (fingerprint && !device.fingerprint) {
-            await supabase
-              .from("devices")
-              .update({ fingerprint })
-              .eq("device_id", device.device_id);
-          }
-        } else {
-          // اگر به هیچ وجه وجود نداشت، رکورد جدید بساز
-          const { data: newDevice, error: insertError } = await supabase
-            .from("devices")
-            .insert({
-              device_id: deviceId,
-              fingerprint: fingerprint || null,
-              free_tokens: 2,
-              is_premium: false,
-            })
-            .select()
-            .maybeSingle();
-
-          if (insertError || !newDevice) {
-            usedFallback = true;
-          } else {
-            device = newDevice as DeviceRecord;
-          }
-        }
-      } catch (dbErr) {
-        usedFallback = true;
-      }
-    } else {
-      usedFallback = true;
-    }
-
-    if (usedFallback || !device) {
-      device = getInMemoryDevice(deviceId, fingerprint);
-    }
+    const { device, usedFallback } = await resolveOrCreateDevice(supabase, deviceId, fingerprint);
 
     // اگر دستگاه از طریق اثر انگشت بازیابی شده و شناسه متفاوتی دارد، هدر کاننیکال را ارسال کن
     if (device && device.device_id !== deviceId) {
@@ -819,6 +953,31 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
       }
     }
 
+    // ذخیره خودکار در سابقه ابری دستگاه (برای بازیابی پس از حذف و نصب مجدد)
+    try {
+      const supabase = getSupabaseClient();
+      const existingHistory = await loadDeviceHistory(supabase, canonicalDeviceId);
+      const historyItem = {
+        id: String(Date.now()),
+        date: new Date().toLocaleDateString("fa-IR", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }),
+        fileName: String(req.body?.fileName || parsedData.title || "ابلاغیه قضایی"),
+        summary: parsedData.summaryInSimpleWords || "",
+        authority: parsedData.caseDetails?.issuingAuthority || "مرجع قضایی",
+        urgency: parsedData.urgencyLevel || "medium",
+        analysis: parsedData,
+      };
+      const filtered = existingHistory.filter(
+        (h: any) => !(h?.fileName === historyItem.fileName && h?.summary === historyItem.summary)
+      );
+      await saveDeviceHistory(supabase, canonicalDeviceId, [historyItem, ...filtered].slice(0, 20));
+    } catch (histErr) {
+      console.warn("Could not save cloud history item:", histErr);
+    }
+
     return { data: parsedData, quota: updatedQuota };
     })();
 
@@ -873,7 +1032,7 @@ ${rawText ? `متن ارسالی کاربر:\n${rawText}` : ""}
   }
 });
 
-// 1.5. Device Status Endpoint
+// 1.5. Device Status Endpoint (Returns canonical device_id, quota, and cloud history)
 apiRouter.get("/device-status", async (req, res) => {
   try {
     const rawDeviceId = req.headers["x-device-id"];
@@ -890,78 +1049,7 @@ apiRouter.get("/device-status", async (req, res) => {
     }
 
     const supabase = getSupabaseClient();
-    let device: DeviceRecord | null = null;
-    let usedFallback = false;
-
-    if (supabase) {
-      try {
-        let { data: existingDevice, error: selectError } = await supabase
-          .from("devices")
-          .select("*")
-          .eq("device_id", deviceId)
-          .maybeSingle();
-
-        if (!existingDevice && fingerprint) {
-          const { data: fpDevice } = await supabase
-            .from("devices")
-            .select("*")
-            .eq("fingerprint", fingerprint)
-            .maybeSingle();
-
-          if (fpDevice) {
-            existingDevice = fpDevice;
-          }
-        }
-
-        if (selectError) {
-          if (
-            selectError.code === "PGRST205" ||
-            selectError.code === "42P01" ||
-            selectError.message?.includes("schema cache") ||
-            selectError.message?.includes("does not exist")
-          ) {
-            usedFallback = true;
-          } else if (selectError.code !== "PGRST116") {
-            usedFallback = true;
-          }
-        }
-
-        if (existingDevice) {
-          device = existingDevice as DeviceRecord;
-          if (fingerprint && !device.fingerprint) {
-            await supabase
-              .from("devices")
-              .update({ fingerprint })
-              .eq("device_id", device.device_id);
-          }
-        } else if (!usedFallback) {
-          const { data: newDevice, error: insertError } = await supabase
-            .from("devices")
-            .insert({
-              device_id: deviceId,
-              fingerprint: fingerprint || null,
-              free_tokens: 2,
-              is_premium: false,
-            })
-            .select()
-            .maybeSingle();
-
-          if (insertError || !newDevice) {
-            usedFallback = true;
-          } else {
-            device = newDevice as DeviceRecord;
-          }
-        }
-      } catch (dbErr) {
-        usedFallback = true;
-      }
-    } else {
-      usedFallback = true;
-    }
-
-    if (usedFallback || !device) {
-      device = getInMemoryDevice(deviceId, fingerprint);
-    }
+    const { device, usedFallback } = await resolveOrCreateDevice(supabase, deviceId, fingerprint);
 
     if (device && device.device_id !== deviceId) {
       res.setHeader("x-canonical-device-id", device.device_id);
@@ -975,7 +1063,7 @@ apiRouter.get("/device-status", async (req, res) => {
           supabase
             .from("devices")
             .update({ is_premium: false, premium_expires_at: null })
-            .eq("device_id", deviceId)
+            .eq("device_id", device.device_id)
             .then(null, () => {});
         }
       }
@@ -991,14 +1079,18 @@ apiRouter.get("/device-status", async (req, res) => {
     const dailyUsed = device.daily_analyses_count || 0;
     const dailyRemaining = Math.max(0, dailyLimit - dailyUsed);
 
+    const history = await loadDeviceHistory(supabase, device.device_id);
+
     return res.json({
       success: true,
+      device_id: device.device_id,
       free_tokens: device.free_tokens ?? 2,
       is_premium: device.is_premium ?? false,
       premium_expires_at: device.premium_expires_at || null,
       daily_used: dailyUsed,
       daily_limit: dailyLimit,
       daily_remaining: dailyRemaining,
+      history,
     });
   } catch (err: any) {
     console.error("device-status error:", err);
@@ -1009,12 +1101,56 @@ apiRouter.get("/device-status", async (req, res) => {
   }
 });
 
+// 1.6. Cloud History Sync Endpoints
+apiRouter.get("/history", async (req, res) => {
+  try {
+    const rawDeviceId = req.headers["x-device-id"];
+    const rawFingerprint = req.headers["x-device-fingerprint"];
+    const deviceId = (Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId)?.trim();
+    const fingerprint = (Array.isArray(rawFingerprint) ? rawFingerprint[0] : rawFingerprint)?.trim();
+
+    if (!deviceId) {
+      return res.status(400).json({ success: false, error: "MISSING_DEVICE_ID" });
+    }
+
+    const supabase = getSupabaseClient();
+    const { device } = await resolveOrCreateDevice(supabase, deviceId, fingerprint);
+    const items = await loadDeviceHistory(supabase, device.device_id);
+    return res.json({ success: true, device_id: device.device_id, history: items });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load history" });
+  }
+});
+
+apiRouter.put("/history", async (req, res) => {
+  try {
+    const rawDeviceId = req.headers["x-device-id"];
+    const rawFingerprint = req.headers["x-device-fingerprint"];
+    const deviceId = (Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId)?.trim();
+    const fingerprint = (Array.isArray(rawFingerprint) ? rawFingerprint[0] : rawFingerprint)?.trim();
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (!deviceId) {
+      return res.status(400).json({ success: false, error: "MISSING_DEVICE_ID" });
+    }
+
+    const supabase = getSupabaseClient();
+    const { device } = await resolveOrCreateDevice(supabase, deviceId, fingerprint);
+    await saveDeviceHistory(supabase, device.device_id, items);
+    return res.json({ success: true, device_id: device.device_id, count: Math.min(items.length, 20) });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to save history" });
+  }
+});
+
 const processedPurchaseTokens = new Set<string>();
 
 // 2. Activate Premium Endpoint
 apiRouter.post("/activate-premium", async (req, res) => {
   try {
-    const { deviceId, purchaseToken } = req.body || {};
+    const { deviceId, purchaseToken, fingerprint: bodyFp } = req.body || {};
+    const rawFingerprint = req.headers["x-device-fingerprint"];
+    const fingerprint = (Array.isArray(rawFingerprint) ? rawFingerprint[0] : rawFingerprint)?.trim() || bodyFp;
 
     if (!deviceId) {
       return res.status(400).json({
@@ -1025,41 +1161,39 @@ apiRouter.post("/activate-premium", async (req, res) => {
     }
 
     const cleanDeviceId = String(deviceId).trim();
+    const supabase = getSupabaseClient();
+    const { device: resolvedDevice } = await resolveOrCreateDevice(supabase, cleanDeviceId, fingerprint);
+    const canonicalId = resolvedDevice.device_id || cleanDeviceId;
+
     // محاسبه تاریخ انقضا (یک سال از تاریخ خرید)
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
-    const memDevice = getInMemoryDevice(cleanDeviceId);
+    const memDevice = getInMemoryDevice(canonicalId, fingerprint);
     memDevice.is_premium = true;
     memDevice.premium_expires_at = expiresAt;
 
     let savedData: any = memDevice;
 
     try {
-      const supabase = getSupabaseClient();
       if (supabase) {
-        const { data: existing } = await supabase
-          .from("devices")
-          .select("*")
-          .eq("device_id", cleanDeviceId)
-          .maybeSingle();
-
         const { data, error } = await supabase
           .from("devices")
           .upsert(
             {
-              device_id: cleanDeviceId,
-              free_tokens: existing && typeof existing.free_tokens === "number" ? existing.free_tokens : memDevice.free_tokens,
+              device_id: canonicalId,
+              fingerprint: resolvedDevice.fingerprint || fingerprint || null,
+              free_tokens: typeof resolvedDevice.free_tokens === "number" ? resolvedDevice.free_tokens : memDevice.free_tokens,
               is_premium: true,
               premium_expires_at: expiresAt,
             },
             { onConflict: "device_id" }
           )
           .select()
-          .maybeSingle();
+          .limit(1);
 
-        if (!error && data) {
-          savedData = data;
-          memDevice.free_tokens = data.free_tokens ?? memDevice.free_tokens;
+        if (!error && data && data.length > 0) {
+          savedData = data[0];
+          memDevice.free_tokens = savedData.free_tokens ?? memDevice.free_tokens;
         }
       }
     } catch (dbErr) {
@@ -1090,7 +1224,9 @@ apiRouter.post("/activate-premium", async (req, res) => {
 // 2.5. Buy Coins Endpoint
 apiRouter.post("/buy-coins", async (req, res) => {
   try {
-    const { deviceId, coinCount, productId, purchaseToken } = req.body || {};
+    const { deviceId, coinCount, productId, purchaseToken, fingerprint: bodyFp } = req.body || {};
+    const rawFingerprint = req.headers["x-device-fingerprint"];
+    const fingerprint = (Array.isArray(rawFingerprint) ? rawFingerprint[0] : rawFingerprint)?.trim() || bodyFp;
 
     const productCoinsMap: Record<string, number> = {
       coin_5_pack: 5,
@@ -1111,7 +1247,11 @@ apiRouter.post("/buy-coins", async (req, res) => {
 
     const cleanDeviceId = String(deviceId).trim();
     const tokenStr = purchaseToken ? String(purchaseToken).trim() : "";
-    const memDevice = getInMemoryDevice(cleanDeviceId);
+    const supabase = getSupabaseClient();
+    const { device: resolvedDevice } = await resolveOrCreateDevice(supabase, cleanDeviceId, fingerprint);
+    const canonicalId = resolvedDevice.device_id || cleanDeviceId;
+
+    const memDevice = getInMemoryDevice(canonicalId, fingerprint);
 
     // Prevent duplicate coin crediting if same Cafe Bazaar purchaseToken is retried
     if (tokenStr && processedPurchaseTokens.has(tokenStr)) {
@@ -1119,47 +1259,38 @@ apiRouter.post("/buy-coins", async (req, res) => {
         success: true,
         alreadyProcessed: true,
         message: "این خرید قبلاً در حساب شما ثبت شده است.",
-        free_tokens: memDevice.free_tokens,
-        is_premium: memDevice.is_premium,
-        device: memDevice,
+        free_tokens: resolvedDevice.free_tokens ?? memDevice.free_tokens,
+        is_premium: resolvedDevice.is_premium ?? memDevice.is_premium,
+        device: resolvedDevice,
       });
     }
 
-    const currentTokens = typeof memDevice.free_tokens === "number" ? memDevice.free_tokens : 2;
-    const newTokens = currentTokens + count;
-    memDevice.free_tokens = newTokens;
+    const baseTokens = typeof resolvedDevice.free_tokens === "number" ? resolvedDevice.free_tokens : memDevice.free_tokens;
+    const updatedTokens = baseTokens + count;
+    memDevice.free_tokens = updatedTokens;
 
-    let savedData: any = memDevice;
+    let savedData: any = { ...resolvedDevice, free_tokens: updatedTokens };
 
     try {
-      const supabase = getSupabaseClient();
       if (supabase) {
-        const { data: existing } = await supabase
-          .from("devices")
-          .select("free_tokens, is_premium")
-          .eq("device_id", cleanDeviceId)
-          .maybeSingle();
-
-        const baseTokens = existing && typeof existing.free_tokens === "number" ? existing.free_tokens : 2;
-        const updatedTokens = baseTokens + count;
-
         const { data, error } = await supabase
           .from("devices")
           .upsert(
             {
-              device_id: cleanDeviceId,
+              device_id: canonicalId,
+              fingerprint: resolvedDevice.fingerprint || fingerprint || null,
               free_tokens: updatedTokens,
-              is_premium: existing?.is_premium ?? memDevice.is_premium ?? false,
+              is_premium: resolvedDevice.is_premium ?? memDevice.is_premium ?? false,
             },
             { onConflict: "device_id" }
           )
           .select()
-          .maybeSingle();
+          .limit(1);
 
-        if (!error && data) {
-          savedData = data;
-          memDevice.free_tokens = data.free_tokens;
-          memDevice.is_premium = data.is_premium;
+        if (!error && data && data.length > 0) {
+          savedData = data[0];
+          memDevice.free_tokens = savedData.free_tokens;
+          memDevice.is_premium = savedData.is_premium;
         }
       }
     } catch (dbErr) {
