@@ -463,7 +463,7 @@ export async function webFetchMe(): Promise<WebUserProfile | null> {
   }
 }
 
-export type WebProductKey = "single" | "pack_5" | "pack_10" | "annual";
+export type WebProductKey = "single" | "pack_5" | "pack_10";
 
 export interface WebProductsMap {
   single: {
@@ -479,12 +479,6 @@ export interface WebProductsMap {
   pack_10: {
     amountRials: number;
     credits: number;
-    label: string;
-  };
-  annual: {
-    amountRials: number;
-    dailyLimit: number;
-    durationDays: number;
     label: string;
   };
 }
@@ -504,12 +498,6 @@ export const DEFAULT_WEB_PRODUCTS: WebProductsMap = {
     amountRials: 3690000,
     credits: 10,
     label: "بسته ۱۰ عددی تحلیل ابلاغیه (نسخه وب)",
-  },
-  annual: {
-    amountRials: 3990000,
-    dailyLimit: 3,
-    durationDays: 365,
-    label: "اشتراک یک‌ساله وب ابلاغ‌یار (تا ۳ تحلیل در روز)",
   },
 };
 

@@ -156,8 +156,9 @@ describe("Security Hardening, WEB_ONLY AI Gating, IP Trust & Rate Limit", () => 
     };
     expect(getClientIp(fakeReq2)).toBe("203.0.113.5");
 
-    // When TRUST_CF_HEADER=true and no x-vercel-forwarded-for, cf-connecting-ip is honored
+    // When TRUST_CF_HEADER=true, cf-connecting-ip is honored even if x-vercel-forwarded-for is present
     process.env.TRUST_CF_HEADER = "true";
+    expect(getClientIp(fakeReq1)).toBe("9.9.9.9");
     expect(getClientIp(fakeReq2)).toBe("9.9.9.9");
   });
 

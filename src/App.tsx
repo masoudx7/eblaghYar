@@ -217,7 +217,7 @@ export default function App() {
       saveEntitlementToken(statusRes.entitlement_token);
       setHasSingleEntitlement(true);
       setCurrentAnalysis(null);
-    } else if (statusRes.product === "pack_10" || statusRes.product === "pack_5" || statusRes.product === "annual") {
+    } else if (statusRes.product === "pack_10" || statusRes.product === "pack_5") {
       await refreshWebUser();
     }
 
@@ -989,8 +989,8 @@ export default function App() {
                     <p className="text-sm font-black text-emerald-900">
                       {webPaymentReceipt.product === "pack_10"
                         ? "پرداخت بسته ۱۰ ابلاغی با موفقیت انجام شد و اعتبار به حساب شما اضافه گردید."
-                        : webPaymentReceipt.product === "annual"
-                        ? "پرداخت اشتراک سالیانه (روزی ۳ ابلاغ) با موفقیت انجام و برای حساب شما فعال شد."
+                        : webPaymentReceipt.product === "pack_5"
+                        ? "پرداخت بسته ۵ ابلاغی با موفقیت انجام شد و اعتبار به حساب شما اضافه گردید."
                         : "پرداخت تحلیل تکی با موفقیت ثبت شد."}
                     </p>
                     {webPaymentReceipt.ref_id && (

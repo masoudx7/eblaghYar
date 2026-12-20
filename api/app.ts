@@ -1901,6 +1901,8 @@ apiRouter.get("/payment/zarinpal/verify", requireLegacyPaymentEnabled, async (re
 // Web Products Configuration & Web Auth Routes (/api/web/auth/*)
 // ==========================================
 
+export const WEB_ANNUAL_DAILY_LIMIT = 3;
+
 // TODO: مقادیر مبلغ (به ریال) جایگزین موقت هستند؛ پیش از انتشار نهایی با قیمت قطعی جایگزین شوند
 export const WEB_PRODUCTS = {
   single: {
@@ -1918,12 +1920,6 @@ export const WEB_PRODUCTS = {
     credits: 10,
     label: "بسته ۱۰ عددی تحلیل ابلاغیه (نسخه وب)",
   },
-  annual: {
-    amountRials: 3990000,
-    dailyLimit: 3,
-    durationDays: 365,
-    label: "اشتراک یک‌ساله وب ابلاغ‌یار (تا ۳ تحلیل در روز)",
-  },
 } as const;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -1939,17 +1935,17 @@ const ALLOWED_WEB_MIME_TYPES = new Set([
 ]);
 
 export function getClientIp(req: express.Request): string {
+  if (String(process.env.TRUST_CF_HEADER || "").trim().toLowerCase() === "true") {
+    const cfIp = req.headers["cf-connecting-ip"];
+    const rawCf = (Array.isArray(cfIp) ? cfIp[0] : cfIp)?.trim();
+    if (rawCf) return rawCf;
+  }
+
   const vercelIp = req.headers["x-vercel-forwarded-for"];
   const rawVercel = (Array.isArray(vercelIp) ? vercelIp[0] : vercelIp)?.trim();
   if (rawVercel) {
     const firstIp = rawVercel.split(",")[0]?.trim();
     if (firstIp) return firstIp;
-  }
-
-  if (String(process.env.TRUST_CF_HEADER || "").trim().toLowerCase() === "true") {
-    const cfIp = req.headers["cf-connecting-ip"];
-    const rawCf = (Array.isArray(cfIp) ? cfIp[0] : cfIp)?.trim();
-    if (rawCf) return rawCf;
   }
 
   const xff = req.headers["x-forwarded-for"];
@@ -2300,7 +2296,7 @@ async function resolveWebAccessForRequest(
 
   let accessMode: WebAccessMode | null = null;
   const today = getTodayDateString();
-  const dailyLimit = WEB_PRODUCTS.annual.dailyLimit;
+  const dailyLimit = WEB_ANNUAL_DAILY_LIMIT;
 
   if (verifiedUserId && userProfile) {
     const isAnnualActive = Boolean(
@@ -2590,7 +2586,7 @@ function formatWebUserPayload(
   const today = getTodayDateString();
   const annualExpiresAt: string | null = profile?.annual_expires_at || null;
   const isAnnualActive = Boolean(annualExpiresAt && new Date(annualExpiresAt) > new Date());
-  const dailyLimit = WEB_PRODUCTS.annual.dailyLimit;
+  const dailyLimit = WEB_ANNUAL_DAILY_LIMIT;
   const dailyUsed = profile?.last_analysis_date === today ? Number(profile?.daily_analyses_count || 0) : 0;
   const dailyRemaining = Math.max(0, dailyLimit - dailyUsed);
 
@@ -3321,7 +3317,7 @@ async function grantWebPaymentEntitlement(
     }
 
     if (!payment.user_id) {
-      throw new Error(`Paid pack/annual order missing user_id: ${payment.id}`);
+      throw new Error(`Paid credit pack order missing user_id: ${payment.id}`);
     }
 
     const userId = payment.user_id;
@@ -4665,7 +4661,7 @@ async function reserveWebAccessUnit(
   serviceClient: SupabaseClient,
   accessMode: WebAccessMode
 ): Promise<{ ok: true } | { ok: false; status: number; error: string; message: string }> {
-  const dailyLimit = WEB_PRODUCTS.annual.dailyLimit;
+  const dailyLimit = WEB_ANNUAL_DAILY_LIMIT;
 
   if (accessMode.kind === "annual") {
     for (let attempt = 0; attempt < 5; attempt++) {
