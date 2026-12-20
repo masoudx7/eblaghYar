@@ -4358,18 +4358,100 @@ apiRouter.post("/admin/users/credits", async (req, res) => {
       return res.status(503).json({ success: false, error: "سرویس دیتابیس در دسترس نیست." });
     }
 
-    const { data: profile } = await serviceClient
+    const formatAdminDbError = (err: any): { message: string; code?: string } => {
+      const rawCode = typeof err?.code === "string" ? err.code.trim() : "";
+      const safeCode = /^[a-z0-9_]{3,24}$/i.test(rawCode) ? rawCode : undefined;
+      if (safeCode === "42P01" || safeCode === "PGRST205") {
+        return {
+          message:
+            "جدول profiles در دیتابیس وب وجود ندارد (کد: " +
+            safeCode +
+            "). فایل supabase/web_payments.sql را در SQL Editor پروژه وب اجرا کنید.",
+          code: safeCode,
+        };
+      }
+      if (safeCode === "42703" || safeCode === "PGRST204") {
+        return {
+          message:
+            "ستون مورد نیاز در جدول profiles وجود ندارد (کد: " +
+            safeCode +
+            "). فایل supabase/web_payments.sql را در SQL Editor پروژه وب مجدداً اجرا کنید.",
+          code: safeCode,
+        };
+      }
+      if (safeCode === "42501") {
+        return {
+          message:
+            "خطای دسترسی دیتابیس (کد: 42501). مقدار SUPABASE_SERVICE_ROLE_KEY در Vercel وب را بررسی کنید که کلید service_role باشد نه anon.",
+          code: safeCode,
+        };
+      }
+      if (safeCode === "23503") {
+        return {
+          message: "این کاربر در auth.users دیتابیس وب یافت نشد (کد: 23503).",
+          code: safeCode,
+        };
+      }
+      return {
+        message: safeCode
+          ? `خطا در به‌روزرسانی اعتبار کاربر (کد: ${safeCode}).`
+          : "خطا در به‌روزرسانی اعتبار کاربر.",
+        ...(safeCode ? { code: safeCode } : {}),
+      };
+    };
+
+    const isMissingColumnErr = (err: any) => err?.code === "42703" || err?.code === "PGRST204";
+    const isMissingTableErr = (err: any) => err?.code === "42P01" || err?.code === "PGRST205";
+
+    let { data: profile, error: selectErr } = await serviceClient
       .from("profiles")
       .select("id, email, full_name, credits")
       .eq("id", userId)
       .maybeSingle();
 
+    if (selectErr) {
+      console.error("[Admin Credits Select Error]:", {
+        code: selectErr.code,
+        message: selectErr.message,
+        details: selectErr.details,
+        hint: selectErr.hint,
+      });
+      if (isMissingTableErr(selectErr) || selectErr.code === "42501") {
+        const formatted = formatAdminDbError(selectErr);
+        return res.status(500).json({
+          success: false,
+          error: formatted.message,
+          ...(formatted.code ? { code: formatted.code } : {}),
+        });
+      }
+      if (isMissingColumnErr(selectErr)) {
+        const minimalSelect = await serviceClient
+          .from("profiles")
+          .select("id, credits")
+          .eq("id", userId)
+          .maybeSingle();
+        if (!minimalSelect.error) {
+          profile = minimalSelect.data as any;
+          selectErr = null;
+        } else {
+          console.error("[Admin Credits Minimal Select Error]:", {
+            code: minimalSelect.error.code,
+            message: minimalSelect.error.message,
+            details: minimalSelect.error.details,
+            hint: minimalSelect.error.hint,
+          });
+        }
+      }
+    }
+
     const currentCredits = Number(profile?.credits ?? 0);
     let newCredits = currentCredits;
+    const isAbsolute = req.body?.absoluteCredits !== undefined && Number.isFinite(absolute);
+    const isRelative = !isAbsolute && req.body?.delta !== undefined && Number.isFinite(delta);
 
-    if (req.body?.absoluteCredits !== undefined && Number.isFinite(absolute)) {
+    if (isAbsolute) {
       newCredits = Math.max(0, Math.floor(absolute));
-    } else if (req.body?.delta !== undefined && Number.isFinite(delta)) {
+    } else if (isRelative) {
       newCredits = Math.max(0, Math.floor(currentCredits + delta));
     } else {
       return res.status(400).json({ success: false, error: "مقدار اعتبار نامعتبر است." });
@@ -4397,10 +4479,44 @@ apiRouter.post("/admin/users/credits", async (req, res) => {
           { onConflict: "id" }
         );
       updateErr = resUpsert.error;
+
+      if (updateErr && isMissingColumnErr(updateErr)) {
+        const minimalUpsert = await serviceClient
+          .from("profiles")
+          .upsert({ id: userId, credits: newCredits }, { onConflict: "id" });
+        updateErr = minimalUpsert.error;
+      }
+    }
+
+    if (updateErr && isRelative && typeof serviceClient.rpc === "function") {
+      const rpcRes = await serviceClient.rpc("increment_profile_credits", {
+        p_user_id: userId,
+        p_delta: Math.trunc(delta),
+      });
+      if (!rpcRes?.error && typeof rpcRes?.data === "number" && Number.isFinite(rpcRes.data)) {
+        newCredits = Math.max(0, Math.floor(rpcRes.data));
+        updateErr = null;
+      } else if (rpcRes?.error) {
+        console.error("[Admin Credits RPC Fallback Error]:", {
+          code: rpcRes.error.code,
+          message: rpcRes.error.message,
+        });
+      }
     }
 
     if (updateErr) {
-      return res.status(500).json({ success: false, error: "خطا در به‌روزرسانی اعتبار کاربر." });
+      console.error("[Admin Credits Update DB Error]:", {
+        code: updateErr.code,
+        message: updateErr.message,
+        details: updateErr.details,
+        hint: updateErr.hint,
+      });
+      const formatted = formatAdminDbError(updateErr);
+      return res.status(500).json({
+        success: false,
+        error: formatted.message,
+        ...(formatted.code ? { code: formatted.code } : {}),
+      });
     }
 
     await logWebUsage(serviceClient, {
