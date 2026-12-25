@@ -19,12 +19,18 @@ import {
   downloadICSFile,
   getGoogleCalendarLink
 } from "../utils/calendarExport";
+import {
+  getPwaNotificationSupport,
+  isIOSDeviceBrowser,
+  isStandalonePwa,
+  requestPwaNotificationPermission,
+  showPwaNotification,
+  REMINDERS_STORAGE_KEY,
+} from "../utils/pwaNotifications";
 
 interface AttendanceReminderCardProps {
   analysis: JudicialNoticeAnalysis;
 }
-
-const REMINDERS_STORAGE_KEY = "eblaghyar_attendance_reminders";
 
 export const AttendanceReminderCard: React.FC<AttendanceReminderCardProps> = ({
   analysis,
@@ -117,34 +123,34 @@ export const AttendanceReminderCard: React.FC<AttendanceReminderCardProps> = ({
       console.error("Failed to save reminder:", e);
     }
 
-    if (nextState) {
-      // Request Notification Permission if supported
-      if (typeof window !== "undefined" && "Notification" in window) {
-        if (Notification.permission === "default") {
-          try {
-            const perm = await Notification.requestPermission();
-            setNotificationPermission(perm);
-            if (perm === "granted") {
-              setNotificationStatusMsg("مجوز اعلان با موفقیت ثبت شد. ۲ روز قبل از موعد حضور پیام یادآوری دریافت خواهید کرد.");
-              new Notification("🔔 یادآور ابلاغ‌یار فعال شد", {
-                body: `یادآوری پرونده «${analysis.caseDetails.subject || "ابلاغیه دادگاه"}» برای ۲ روز قبل از موعد حضور (تاریخ ${reminderDateStr}) فعال گردید.`,
-                icon: "/favicon.ico",
-              });
-            } else {
-              setNotificationStatusMsg("مجوز اعلان مرورگر رد شد؛ لطفاً فایل تقویم را به گوشی خود اضافه کنید تا آلارم روی موبایل به صدا درآید.");
-            }
-          } catch (err) {
-            console.warn("Notification request failed:", err);
-          }
-        } else if (Notification.permission === "granted") {
-          setNotificationStatusMsg("یادآور ۲ روز قبل از حضور فعال است و اعلان در این دستگاه نمایش داده می‌شود.");
-          new Notification("🔔 یادآور ابلاغیه فعال شد", {
-            body: `یادآوری برای تاریخ ${reminderDateStr} (۲ روز پیش از مهلت نهایی) تنظیم گردید.`,
-            icon: "/favicon.ico",
+      if (nextState) {
+      // Request Notification Permission if supported (or explain iOS Home Screen requirement)
+      const supportState = getPwaNotificationSupport();
+      if (supportState === "ios-needs-install") {
+        setNotificationPermission("unsupported");
+        setNotificationStatusMsg(
+          "در آیفون برای فعال شدن اعلان‌های پوش، ابتدا اپ را با Share ← Add to Home Screen روی صفحه اصلی نصب کنید یا رویداد را به تقویم آیفون اضافه نمایید."
+        );
+      } else if (supportState === "default") {
+        const perm = await requestPwaNotificationPermission();
+        setNotificationPermission(perm === "granted" || perm === "denied" || perm === "default" ? perm : "unsupported");
+        if (perm === "granted") {
+          setNotificationStatusMsg("مجوز اعلان با موفقیت ثبت شد. ۲ روز قبل از موعد حضور پیام یادآوری دریافت خواهید کرد.");
+          await showPwaNotification("🔔 یادآور ابلاغ‌یار فعال شد", {
+            body: `یادآوری پرونده «${analysis.caseDetails.subject || "ابلاغیه دادگاه"}» برای ۲ روز قبل از موعد حضور (تاریخ ${reminderDateStr}) فعال گردید.`,
           });
         } else {
-          setNotificationStatusMsg("اعلان‌های مرورگر مسدود است. برای زنگ خوردن تلفن همراه، رویداد را به تقویم گوشی اضافه نمایید.");
+          setNotificationStatusMsg("مجوز اعلان مرورگر رد شد؛ لطفاً فایل تقویم را به گوشی خود اضافه کنید تا آلارم روی موبایل به صدا درآید.");
         }
+      } else if (supportState === "granted") {
+        setNotificationStatusMsg("یادآور ۲ روز قبل از حضور فعال است و اعلان در این دستگاه نمایش داده می‌شود.");
+        await showPwaNotification("🔔 یادآور ابلاغیه فعال شد", {
+          body: `یادآوری برای تاریخ ${reminderDateStr} (۲ روز پیش از مهلت نهایی) تنظیم گردید.`,
+        });
+      } else if (supportState === "denied") {
+        setNotificationStatusMsg("اعلان‌های مرورگر مسدود است. برای زنگ خوردن تلفن همراه، رویداد را به تقویم گوشی اضافه نمایید.");
+      } else if (isIOSDeviceBrowser() && !isStandalonePwa()) {
+        setNotificationStatusMsg("برای دریافت نوتیفیکیشن روی آیفون، اپ را به صفحه اصلی (Add to Home Screen) اضافه کنید.");
       }
     } else {
       setNotificationStatusMsg("یادآور برای این ابلاغیه خاموش شد.");
@@ -152,25 +158,21 @@ export const AttendanceReminderCard: React.FC<AttendanceReminderCardProps> = ({
   };
 
   // Test instant notification
-  const handleTestNotification = () => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "granted") {
-        new Notification("🚨 تست یادآور ابلاغ‌یار", {
+  const handleTestNotification = async () => {
+    const supportState = getPwaNotificationSupport();
+    if (supportState === "granted") {
+      await showPwaNotification("🚨 تست یادآور ابلاغ‌یار", {
+        body: `هشدار آزمایشی: ۲ روز تا زمان حضور در شعبه باقی مانده است! موضوع: ${analysis.caseDetails.subject || "رسیدگی قضایی"}`,
+      });
+      setHasTested(true);
+    } else if (supportState === "default") {
+      const perm = await requestPwaNotificationPermission();
+      setNotificationPermission(perm === "granted" || perm === "denied" || perm === "default" ? perm : "unsupported");
+      if (perm === "granted") {
+        await showPwaNotification("🚨 تست یادآور ابلاغ‌یار", {
           body: `هشدار آزمایشی: ۲ روز تا زمان حضور در شعبه باقی مانده است! موضوع: ${analysis.caseDetails.subject || "رسیدگی قضایی"}`,
-          icon: "/favicon.ico",
         });
         setHasTested(true);
-      } else {
-        Notification.requestPermission().then((perm) => {
-          setNotificationPermission(perm);
-          if (perm === "granted") {
-            new Notification("🚨 تست یادآور ابلاغ‌یار", {
-              body: `هشدار آزمایشی: ۲ روز تا زمان حضور در شعبه باقی مانده است! موضوع: ${analysis.caseDetails.subject || "رسیدگی قضایی"}`,
-              icon: "/favicon.ico",
-            });
-            setHasTested(true);
-          }
-        });
       }
     }
   };

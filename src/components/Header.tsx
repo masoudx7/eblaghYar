@@ -15,8 +15,10 @@ import {
   CreditCard,
   CheckCircle2,
   ReceiptText,
+  BookOpen,
 } from "lucide-react";
 import { WebUserProfile } from "../services/webAuth";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 interface HeaderProps {
   onOpenHistory: () => void;
@@ -36,6 +38,7 @@ interface HeaderProps {
   onRefreshWebUser?: () => void;
   onOpenWebOrders?: () => void;
   onOpenAdminPanel?: () => void;
+  onOpenGuides?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -56,6 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
   onRefreshWebUser,
   onOpenWebOrders,
   onOpenAdminPanel,
+  onOpenGuides,
 }) => {
   const isNative = Capacitor.isNativePlatform();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -144,9 +148,22 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Web-only Services & Pricing Scroll Link + Paywall Button */}
+          {/* Web-only Guides, Services & Pricing Scroll Link + PWA Install + Paywall Button */}
           {!isNative && onOpenWebPaywall && (
             <>
+              {onOpenGuides && (
+                <a
+                  href="/guides"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenGuides();
+                  }}
+                  className="hidden md:flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                  <span>مقالات حقوقی</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -161,6 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <span>خدمات و تعرفه‌ها</span>
               </button>
+              <PWAInstallButton />
               <button
                 id="web-paywall-btn"
                 type="button"

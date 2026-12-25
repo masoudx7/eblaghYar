@@ -18,11 +18,26 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api/|2169995\\.txt$|robots\\.txt$|sitemap\\.xml$|manifest\\.json$|icon\\.png$|og-image\\.jpg$|assets/|fonts/).*)",
+      "source": "/((?!api/|2169995\\.txt$|robots\\.txt$|sitemap\\.xml$|manifest\\.json$|manifest\\.webmanifest$|sw\\.js$|registerSW\\.js$|workbox-[^/]+\\.js$|icon\\.png$|apple-touch-icon\\.png$|pwa-[^/]+\\.png$|og-image\\.jpg$|assets/|fonts/).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Content-Type", "value": "application/javascript; charset=utf-8" },
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
     {
       "source": "/robots.txt",
       "headers": [

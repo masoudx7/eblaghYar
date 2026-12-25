@@ -17,6 +17,9 @@ import { WebOrdersModal } from "./components/WebOrdersModal";
 import { AdminPanelModal } from "./components/AdminPanelModal";
 import { WebCatalogSection } from "./components/WebCatalogSection";
 import { WebSeoSection } from "./components/WebSeoSection";
+import { LegalGuidesPage } from "./components/LegalGuidesPage";
+import { IOSPwaAssistantBanner, OfflineIndicator } from "./components/PWAInstallButton";
+import { getLegalGuideBySlug } from "./data/legalGuides";
 import {
   JudicialNoticeAnalysis,
   AnalysisHistoryItem,
@@ -105,6 +108,21 @@ export default function App() {
     () => (!Capacitor.isNativePlatform() ? getPendingAnalysisHold() : null)
   );
   const [isUnlockingHold, setIsUnlockingHold] = useState<boolean>(false);
+  const [webRoutePath, setWebRoutePath] = useState<string>(() =>
+    !Capacitor.isNativePlatform() && typeof window !== "undefined"
+      ? window.location.pathname || "/"
+      : "/"
+  );
+
+  const navigateWebPath = (targetPath: string) => {
+    if (Capacitor.isNativePlatform() || typeof window === "undefined") return;
+    const normalized = targetPath.startsWith("/") ? targetPath : `/${targetPath}`;
+    if (window.location.pathname !== normalized) {
+      window.history.pushState({}, "", normalized);
+    }
+    setWebRoutePath(normalized);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const refreshWebUser = async () => {
     if (Capacitor.isNativePlatform()) return;
@@ -230,13 +248,113 @@ export default function App() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) return;
+    const handlePopState = () => {
+      setWebRoutePath(window.location.pathname || "/");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     const rawOrigin = window.location.hostname === "www.tahlil-yar.ir" ? "https://tahlil-yar.ir" : window.location.origin;
-    const canonicalHref = `${rawOrigin}${window.location.pathname || "/"}`;
+    const cleanPath = webRoutePath === "/" ? "/" : webRoutePath.replace(/\/+$/, "");
+    const guideMatch = cleanPath.match(/^\/guides\/([^/]+)$/);
+    const isGuidesHub = cleanPath === "/guides";
+    const activeArticle = guideMatch ? getLegalGuideBySlug(guideMatch[1]) : undefined;
+
+    const defaultTitle = "ابلاغ‌یار - سامانه هوشمند تحلیل ابلاغیه قضایی";
+    const defaultDescription =
+      "سامانه هوشمند ساده‌سازی متن ابلاغیه‌های قضایی سامانه ثنا، استخراج مواعد قانونی و راهنمای اقدامات حقوقی";
+
+    const pageTitle = activeArticle
+      ? activeArticle.seoTitle
+      : isGuidesHub
+      ? "مقالات حقوقی و آموزش خواندن ابلاغیه ثنا | قوانین آیین دادرسی - ابلاغ‌یار"
+      : defaultTitle;
+
+    const pageDescription = activeArticle
+      ? activeArticle.metaDescription
+      : isGuidesHub
+      ? "مرجع مقالات کاربردی درباره نحوه خواندن ابلاغیه سامانه ثنا، محاسبه مهلت واخواهی و تجدیدنظر، احضاریه دادسرا، اجراییه و قوانین آیین دادرسی ایران."
+      : defaultDescription;
+
+    const canonicalHref =
+      activeArticle || isGuidesHub
+        ? `${rawOrigin}${cleanPath}`
+        : `${rawOrigin}/`;
+
+    document.title = pageTitle;
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute("content", content);
+    };
+    setMeta('meta[name="description"]', pageDescription);
+    setMeta('meta[property="og:title"]', pageTitle);
+    setMeta('meta[property="og:description"]', pageDescription);
+    setMeta('meta[property="og:url"]', canonicalHref);
+    setMeta('meta[name="twitter:title"]', pageTitle);
+    setMeta('meta[name="twitter:description"]', pageDescription);
+
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.setAttribute("href", canonicalHref);
-    const ogUrlEl = document.querySelector('meta[property="og:url"]');
-    if (ogUrlEl) ogUrlEl.setAttribute("content", canonicalHref);
 
+    const existingDynamicLd = document.getElementById("dynamic-route-ldjson");
+    if (activeArticle) {
+      const ldJson = {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "خانه", "item": `${rawOrigin}/` },
+              { "@type": "ListItem", "position": 2, "name": "مقالات حقوقی", "item": `${rawOrigin}/guides` },
+              { "@type": "ListItem", "position": 3, "name": activeArticle.title, "item": canonicalHref },
+            ],
+          },
+          {
+            "@type": "Article",
+            "headline": activeArticle.title,
+            "description": activeArticle.metaDescription,
+            "inLanguage": "fa-IR",
+            "datePublished": activeArticle.publishedAt,
+            "dateModified": activeArticle.updatedAt,
+            "author": { "@type": "Organization", "name": "ابلاغ‌یار" },
+            "publisher": {
+              "@type": "Organization",
+              "name": "ابلاغ‌یار",
+              "logo": { "@type": "ImageObject", "url": `${rawOrigin}/icon.png` },
+            },
+            "mainEntityOfPage": canonicalHref,
+          },
+        ],
+      };
+      const scriptEl = existingDynamicLd || document.createElement("script");
+      scriptEl.id = "dynamic-route-ldjson";
+      scriptEl.setAttribute("type", "application/ld+json");
+      scriptEl.textContent = JSON.stringify(ldJson);
+      if (!existingDynamicLd) document.head.appendChild(scriptEl);
+    } else if (isGuidesHub) {
+      const ldJson = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "خانه", "item": `${rawOrigin}/` },
+          { "@type": "ListItem", "position": 2, "name": "مقالات حقوقی", "item": canonicalHref },
+        ],
+      };
+      const scriptEl = existingDynamicLd || document.createElement("script");
+      scriptEl.id = "dynamic-route-ldjson";
+      scriptEl.setAttribute("type", "application/ld+json");
+      scriptEl.textContent = JSON.stringify(ldJson);
+      if (!existingDynamicLd) document.head.appendChild(scriptEl);
+    } else if (existingDynamicLd) {
+      existingDynamicLd.remove();
+    }
+  }, [webRoutePath]);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     const { authNotice, authError, isRecoveryMode, pendingOtp } = consumeWebAuthRedirectParams();
     if (authError) {
       setWebAuthNotice(authError);
@@ -758,7 +876,11 @@ export default function App() {
     setCurrentFileName("");
     setError(null);
     setShowPremiumPrompt(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!Capacitor.isNativePlatform()) {
+      navigateWebPath("/");
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const handleSelectHistoryItem = (item: AnalysisHistoryItem) => {
@@ -766,7 +888,11 @@ export default function App() {
     setCurrentAnalysis(item.analysis);
     setCurrentFileName(item.fileName);
     setShowPremiumPrompt(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!Capacitor.isNativePlatform()) {
+      navigateWebPath("/");
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const handleClearHistory = () => {
@@ -838,10 +964,12 @@ export default function App() {
         onRefreshWebUser={!Capacitor.isNativePlatform() ? refreshWebUser : undefined}
         onOpenWebOrders={!Capacitor.isNativePlatform() ? () => setIsWebOrdersOpen(true) : undefined}
         onOpenAdminPanel={!Capacitor.isNativePlatform() ? () => setIsAdminPanelOpen(true) : undefined}
+        onOpenGuides={!Capacitor.isNativePlatform() ? () => navigateWebPath("/guides") : undefined}
       />
 
       {/* Main Container */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {!Capacitor.isNativePlatform() && <IOSPwaAssistantBanner />}
         {/* اعلان وضعیت تأیید ایمیل / بازیابی رمز در نسخه وب */}
         {!Capacitor.isNativePlatform() && webAuthNotice && (
           <div
@@ -1221,7 +1349,19 @@ export default function App() {
           </div>
         )}
 
-        {!currentAnalysis ? (
+        {!Capacitor.isNativePlatform() &&
+        !currentAnalysis &&
+        (webRoutePath === "/guides" || webRoutePath.startsWith("/guides/")) ? (
+          <LegalGuidesPage
+            slug={
+              webRoutePath.startsWith("/guides/")
+                ? webRoutePath.replace(/^\/guides\//, "").replace(/\/+$/, "")
+                : null
+            }
+            onNavigate={navigateWebPath}
+            onStartAnalyze={() => navigateWebPath("/")}
+          />
+        ) : !currentAnalysis ? (
           <>
             <UploadZone
               onAnalyze={handleAnalyze}
@@ -1240,7 +1380,7 @@ export default function App() {
                     setIsAuthModalOpen(true);
                   }}
                 />
-                <WebSeoSection />
+                <WebSeoSection onNavigateGuide={navigateWebPath} />
               </>
             )}
           </>
@@ -1271,13 +1411,50 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center gap-4">
               {!Capacitor.isNativePlatform() && (
                 <>
-                  <a href="#services-pricing" className="text-slate-600 hover:text-slate-900 font-medium">
+                  <a
+                    href="/guides"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateWebPath("/guides");
+                    }}
+                    className="text-slate-700 hover:text-slate-900 font-bold"
+                  >
+                    مقالات و قوانین حقوقی
+                  </a>
+                  <a
+                    href="#services-pricing"
+                    onClick={(e) => {
+                      if (webRoutePath !== "/") {
+                        e.preventDefault();
+                        navigateWebPath("/");
+                      }
+                    }}
+                    className="text-slate-600 hover:text-slate-900 font-medium"
+                  >
                     خدمات و تعرفه‌ها
                   </a>
-                  <a href="#how-it-works" className="text-slate-600 hover:text-slate-900 font-medium">
+                  <a
+                    href="#how-it-works"
+                    onClick={(e) => {
+                      if (webRoutePath !== "/") {
+                        e.preventDefault();
+                        navigateWebPath("/");
+                      }
+                    }}
+                    className="text-slate-600 hover:text-slate-900 font-medium"
+                  >
                     راهنمای تحلیل ثنا
                   </a>
-                  <a href="#faq" className="text-slate-600 hover:text-slate-900 font-medium">
+                  <a
+                    href="#faq"
+                    onClick={(e) => {
+                      if (webRoutePath !== "/") {
+                        e.preventDefault();
+                        navigateWebPath("/");
+                      }
+                    }}
+                    className="text-slate-600 hover:text-slate-900 font-medium"
+                  >
                     سوالات متداول
                   </a>
                   <a
@@ -1475,6 +1652,8 @@ export default function App() {
           <ArrowUp className="w-5 h-5" />
         </button>
       )}
+      {/* Offline status toast (Web PWA only) */}
+      {!Capacitor.isNativePlatform() && <OfflineIndicator />}
     </div>
   );
 }
