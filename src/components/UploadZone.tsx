@@ -305,11 +305,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({
               <span>ابلاغ‌یار • دستیار هوشمند ابلاغیه‌های ثنا</span>
             </div>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black mb-2 text-white">
-            ابلاغیه ثنا داری؟ عکس یا فایلش رو بفرست
-          </h2>
+          <h1 className="text-xl sm:text-2xl font-black mb-2 text-white">
+            تحلیل هوشمند ابلاغیه قضایی ثنا به زبان ساده
+          </h1>
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl">
-            در کمتر از ۵ ثانیه متوجه شوید شاکی هستید یا متهم، چند روز مهلت دارید و برای دفاع چه باید بکنید. بدون پیچیدگی و سردرگمی.
+            فایل PDF، عکس یا متن ابلاغیه ثنا را ارسال کنید تا در چند ثانیه متوجه شوید شاکی هستید یا متهم، چند روز مهلت قانونی دارید و برای دفاع چه باید بکنید.
           </p>
         </div>
       </div>

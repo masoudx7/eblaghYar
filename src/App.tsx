@@ -16,6 +16,7 @@ import { AuthModal, AuthTab } from "./components/AuthModal";
 import { WebOrdersModal } from "./components/WebOrdersModal";
 import { AdminPanelModal } from "./components/AdminPanelModal";
 import { WebCatalogSection } from "./components/WebCatalogSection";
+import { WebSeoSection } from "./components/WebSeoSection";
 import {
   JudicialNoticeAnalysis,
   AnalysisHistoryItem,
@@ -229,6 +230,13 @@ export default function App() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) return;
+    const rawOrigin = window.location.hostname === "www.tahlil-yar.ir" ? "https://tahlil-yar.ir" : window.location.origin;
+    const canonicalHref = `${rawOrigin}${window.location.pathname || "/"}`;
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (canonicalEl) canonicalEl.setAttribute("href", canonicalHref);
+    const ogUrlEl = document.querySelector('meta[property="og:url"]');
+    if (ogUrlEl) ogUrlEl.setAttribute("content", canonicalHref);
+
     const { authNotice, authError, isRecoveryMode, pendingOtp } = consumeWebAuthRedirectParams();
     if (authError) {
       setWebAuthNotice(authError);
@@ -1221,16 +1229,19 @@ export default function App() {
               isLoading={isLoading}
             />
             {!Capacitor.isNativePlatform() && (
-              <WebCatalogSection
-                deviceId={deviceId}
-                webUser={webUser}
-                hasSingleEntitlement={hasSingleEntitlement}
-                onRequireAuth={(product) => {
-                  setPendingWebProduct(product);
-                  setAuthModalTab("login");
-                  setIsAuthModalOpen(true);
-                }}
-              />
+              <>
+                <WebCatalogSection
+                  deviceId={deviceId}
+                  webUser={webUser}
+                  hasSingleEntitlement={hasSingleEntitlement}
+                  onRequireAuth={(product) => {
+                    setPendingWebProduct(product);
+                    setAuthModalTab("login");
+                    setIsAuthModalOpen(true);
+                  }}
+                />
+                <WebSeoSection />
+              </>
             )}
           </>
         ) : (
@@ -1259,12 +1270,23 @@ export default function App() {
             </div>
             <div className="flex flex-wrap items-center justify-center gap-4">
               {!Capacitor.isNativePlatform() && (
-                <a
-                  href="mailto:info@tahlil-yar.ir"
-                  className="text-slate-600 hover:text-slate-900 font-medium"
-                >
-                  پشتیبانی: <span dir="ltr">info@tahlil-yar.ir</span>
-                </a>
+                <>
+                  <a href="#services-pricing" className="text-slate-600 hover:text-slate-900 font-medium">
+                    خدمات و تعرفه‌ها
+                  </a>
+                  <a href="#how-it-works" className="text-slate-600 hover:text-slate-900 font-medium">
+                    راهنمای تحلیل ثنا
+                  </a>
+                  <a href="#faq" className="text-slate-600 hover:text-slate-900 font-medium">
+                    سوالات متداول
+                  </a>
+                  <a
+                    href="mailto:info@tahlil-yar.ir"
+                    className="text-slate-600 hover:text-slate-900 font-medium"
+                  >
+                    پشتیبانی: <span dir="ltr">info@tahlil-yar.ir</span>
+                  </a>
+                </>
               )}
               <button
                 onClick={() => setIsPrivacyOpen(true)}

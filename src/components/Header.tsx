@@ -81,9 +81,14 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="border-b border-slate-100 bg-white sticky top-0 z-30 shadow-xs">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
         {/* Brand */}
-        <div
+        <a
           id="brand-logo"
-          onClick={onReset}
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            onReset();
+          }}
+          aria-label="صفحه اصلی ابلاغ‌یار"
           className="flex items-center gap-2 sm:gap-3 cursor-pointer group shrink-0"
         >
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 shrink-0">
@@ -91,9 +96,9 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="flex flex-col justify-center">
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <h1 className="font-black text-slate-900 text-base sm:text-lg leading-none tracking-tight">
+              <span className="font-black text-slate-900 text-base sm:text-lg leading-none tracking-tight">
                 ابلاغ‌یار
-              </h1>
+              </span>
               <span className="hidden md:inline-flex text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded-full items-center gap-1">
                 <span>سامانه هوشمند</span>
               </span>
@@ -102,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({
               تحلیل آنی و هوشمند ابلاغیه‌های قضایی ثنا
             </p>
           </div>
-        </div>
+        </a>
 
         {/* Actions & Native Coin Token Badge */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
