@@ -114,7 +114,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
                 className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 disabled:bg-amber-300 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Coins className="w-4 h-4"/>
-                <span>{loadingType === "coins_5" ? "در حال پردازش..." : "خرید ۵ سکه (۷۹,۰۰۰ تومان)"}</span>
+                <span>{loadingType === "coins_5" ? "در حال پردازش..." : "خرید ۵ سکه (۹۹,۰۰۰ تومان)"}</span>
               </button>
             </div>
 

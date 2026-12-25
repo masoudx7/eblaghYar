@@ -1031,7 +1031,7 @@ const LEGACY_ZARINPAL_PRICES: Record<
   "coins_5" | "coins_15" | "premium",
   { amountRials: number; label: string; coins: number; isPremium: boolean }
 > = {
-  coins_5: { amountRials: 790000, label: "بسته ۵ عددی سکه ابلاغ‌یار", coins: 5, isPremium: false },
+  coins_5: { amountRials: 990000, label: "بسته ۵ عددی سکه ابلاغ‌یار", coins: 5, isPremium: false },
   coins_15: { amountRials: 1990000, label: "بسته ۱۵ عددی سکه ابلاغ‌یار", coins: 15, isPremium: false },
   premium: { amountRials: 3990000, label: "اکانت دائم ابلاغ‌یار (۳ ابلاغ در روز)", coins: 0, isPremium: true },
 };
