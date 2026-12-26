@@ -24,10 +24,29 @@ const MyketBilling = registerPlugin<MyketBillingPluginInterface>('MyketBilling')
 const DEFAULT_BAZAAR_PUBLIC_KEY =
   'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
 
+const DEFAULT_MYKET_PUBLIC_KEY =
+  'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCiOrLsHwp5r6CeIm/ydDXlCsjlSzMGe+u1tAFuw0lstCgyJy6kJX/zl/Po0vJKpmbsQSc+ua3fE8MmrDpPeBTxUNEbjNjdCQWWCc6SZrMHZvPSz82Fxyhyf/A8GkAPtv9CtVsELNLKr1mcOueD3SJtl5S4eYiNvT6NgXjicAfkswIDAQAB';
+
 const PRODUCT_ID_MAP: Record<'coins_5' | 'coins_15' | 'premium', string> = {
   coins_5: 'coin_5_pack',
   coins_15: 'coin_15_pack',
   premium: 'premium_1year',
+};
+
+let myketInitPromise: Promise<void> | null = null;
+
+const getMyketPublicKey = (): string => {
+  return String(import.meta.env.VITE_STORE_RSA_KEY || '').trim() || DEFAULT_MYKET_PUBLIC_KEY;
+};
+
+const ensureMyketInitialized = async (): Promise<void> => {
+  if (!myketInitPromise) {
+    myketInitPromise = MyketBilling.initialize({ rsaPublicKey: getMyketPublicKey() }).catch((err) => {
+      myketInitPromise = null;
+      throw err;
+    });
+  }
+  await myketInitPromise;
 };
 
 export const getActiveStore = (): StoreType => {
@@ -63,12 +82,8 @@ export const initDynamicBilling = async () => {
   const injectedRsaKey = String(import.meta.env.VITE_STORE_RSA_KEY || '').trim();
 
   if (store === 'myket') {
-    if (!injectedRsaKey) {
-      console.warn('⚠️ Myket RSA public key (VITE_STORE_RSA_KEY) is not set for this build.');
-      return;
-    }
     try {
-      await MyketBilling.initialize({ rsaPublicKey: injectedRsaKey });
+      await ensureMyketInitialized();
       console.log('✅ Myket billing initialized successfully');
     } catch (e) {
       console.error('Myket init error:', e);
@@ -119,6 +134,7 @@ export const processDynamicPayment = async (
 
   if (store === 'myket') {
     try {
+      await ensureMyketInitialized();
       const result = await MyketBilling.purchaseProduct({ productId, payload });
       return { success: true, purchase: result };
     } catch (e: any) {

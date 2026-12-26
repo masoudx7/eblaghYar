@@ -66,7 +66,7 @@ jobs:
           if [ "${{ matrix.store }}" = "myket" ]; then
             export VITE_STORE_RSA_KEY="$MYKET_KEY"
             if [ -z "$VITE_STORE_RSA_KEY" ]; then
-              echo "::warning::MYKET_RSA_PUBLIC_KEY secret is not configured. Myket in-app billing will not initialize until you add it in GitHub repository secrets."
+              echo "Using default Myket RSA public key configured in paymentRouter.ts."
             fi
           else
             export VITE_STORE_RSA_KEY="$BAZAAR_KEY"
