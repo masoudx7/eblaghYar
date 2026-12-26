@@ -19,6 +19,12 @@
 - [پس گرفتن پول پیش از صاحب‌خانه و قواعد دستور تخلیه فوری در دادگاه صلح](https://tahlil-yar.ir/guides/landlord-deposit-recovery-and-eviction)
 - [واریز اشتباهی کارت‌به‌کارت؛ چرا شکایت کلاهبرداری رد می‌شود و راه واقعی چیست؟](https://tahlil-yar.ir/guides/wrong-bank-transfer-and-unjust-enrichment)
 - [حق سکوت، آخرین دفاع و اعتراض به قرار وثیقه یا بازداشت موقت در دادسرا](https://tahlil-yar.ir/guides/last-defense-and-detention-rights-in-dadsara)
+- [ممنوع‌الخروجی مهریه؛ تفاوت اجرای ثبت و دادگاه و قانون ۱۱۰ سکه](https://tahlil-yar.ir/guides/divorce-mahriyeh-dowry-and-exit-ban)
+- [واخواست سفته در مهلت ۱۰ روزه و تفاوت آن با گواهی عدم پرداخت چک](https://tahlil-yar.ir/guides/promissory-note-safteh-vakhast-and-collection)
+- [توهین، تهدید و افترا در فضای مجازی؛ اعتبار اسکرین‌شات و شکایت فتا](https://tahlil-yar.ir/guides/cyber-crime-fata-defamation-and-blackmail)
+- [گواهی انحصار وراثت جدید (۱۴۰۴)؛ صدور توسط ثبت احوال و نقش دادگاه صلح](https://tahlil-yar.ir/guides/inheritance-hasr-verasat-and-estate-tax)
+- [دادگاه صلح چیست؟ فهرست صلاحیت‌ها و تفاوت آن با شورای حل اختلاف](https://tahlil-yar.ir/guides/peace-court-dadgah-solh-jurisdiction-1402)
+- [قانون الزام به ثبت رسمی معاملات املاک ۱۴۰۳ و سرنوشت قولنامه‌های عادی](https://tahlil-yar.ir/guides/real-estate-mandatory-registration-law-1403)
 
 ## نمونه فرم‌ها و دادخواست‌های آماده
 - [بانک کامل نمونه فرم‌ها، دادخواست‌ها و لوایح قضایی](https://tahlil-yar.ir/forms)
@@ -39,6 +45,14 @@
 - [نمونه قرارداد کار مدت موقت و استخدام کارمند (قانون کار)](https://tahlil-yar.ir/forms/gharardad-kar-modat-movaghat)
 - [نمونه قرارداد مشارکت مدنی و سرمایه‌گذاری در کسب‌وکار](https://tahlil-yar.ir/forms/gharardad-mosharekat-sarmayegozari)
 - [نمونه قرارداد پیمانکاری، فریلنسری و انجام خدمات تخصصی](https://tahlil-yar.ir/forms/gharardad-peymankari-khadamat)
+- [نمونه قرارداد قرض و وام شخصی (با اقساط و تضمین)](https://tahlil-yar.ir/forms/gharardad-gharz-vam-shakhsi)
+- [نمونه رضایت‌نامه و گذشت منجز شاکی در دعاوی کیفری و تصادفات](https://tahlil-yar.ir/forms/rezayatnameh-kifari-tasadof)
+- [نمونه پیش‌نویس پیش‌فروش ساختمان (با هشدار قانون ۱۳۸۹ و ۱۴۰۳)](https://tahlil-yar.ir/forms/gharardad-pishforoush-sakhteman)
+- [نمونه قرارداد فروش اقساطی کالا و تجهیزات (با چک صیادی)](https://tahlil-yar.ir/forms/gharardad-foroush-aghsati-kala)
+- [نمونه قرارداد اجاره مغازه و ملک تجاری (قانون ۱۳۷۶ — بدون سرقفلی)](https://tahlil-yar.ir/forms/gharardad-ejareh-tejari-maghazeh)
+- [نمونه قرارداد حفظ اسرار و محرمانگی اطلاعات تجاری (NDA)](https://tahlil-yar.ir/forms/gharardad-nda-mahremanegi)
+- [نمونه دادخواست تجدیدنظرخواهی از رأی دادگاه بدوی](https://tahlil-yar.ir/forms/dadkhast-tajdid-nazar-khahi)
+- [نمونه درخواست اعتراض به گواهی انحصار وراثت (قانون جدید ۱۴۰۴)](https://tahlil-yar.ir/forms/darkhast-eteraz-hasr-verasat)
 
 ## تماس و پشتیبانی
 - وب‌سایت: https://tahlil-yar.ir/
