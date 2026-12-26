@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { LEGAL_GUIDES, type LegalGuideArticle } from "../src/data/legalGuides.ts";
+import { LEGAL_FORMS, type LegalFormTemplate } from "../src/data/legalForms.ts";
 
 const SITE_ORIGIN = "https://tahlil-yar.ir";
 const SITE_NAME = "ابلاغ‌یار";
@@ -41,6 +42,25 @@ function countWords(article: LegalGuideArticle): number {
     ...article.legalBasis,
     ...article.sections.flatMap((s) => [s.heading, ...s.paragraphs, ...(s.bullets || [])]),
     ...article.faqs.flatMap((f) => [f.question, f.answer]),
+  ];
+  return textParts
+    .join(" ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+function countFormWords(form: LegalFormTemplate): number {
+  const textParts = [
+    form.title,
+    form.summary,
+    form.competentCourt,
+    ...form.requiredAttachments,
+    ...form.importantNotes,
+    form.templateText,
+    ...(form.witnessTemplate ? [form.witnessTemplate] : []),
+    ...form.legalBasis,
+    ...form.faqs.flatMap((f) => [f.question, f.answer]),
   ];
   return textParts
     .join(" ")
@@ -302,9 +322,101 @@ function renderRouteHtml(
   return html;
 }
 
+function buildFormsHubBody(): string {
+  const cards = LEGAL_FORMS.map(
+    (f) => `
+      <article style="background:#fff;border:1px solid #E5E2D9;border-radius:1.25rem;padding:1.25rem;margin-bottom:1rem;">
+        <p style="font-size:0.75rem;color:#4338CA;font-weight:700;margin:0 0 0.4rem;">${escapeHtml(f.formType)} · ${escapeHtml(f.category)}</p>
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0 0 0.5rem;">
+          <a href="/forms/${escapeHtml(f.slug)}" style="color:#0F172A;text-decoration:none;">${escapeHtml(f.title)}</a>
+        </h2>
+        <p style="font-size:0.875rem;color:#5C5A55;line-height:1.8;margin:0 0 0.75rem;">${escapeHtml(f.summary)}</p>
+        <a href="/forms/${escapeHtml(f.slug)}" style="font-size:0.8rem;color:#4A6041;font-weight:700;">مشاهده، کپی و چاپ فرم ←</a>
+      </article>`
+  ).join("\n");
+
+  return `
+    <div dir="rtl" style="max-width:960px;margin:0 auto;padding:1.5rem 1rem;font-family:'Vazirmatn',sans-serif;color:#3D3B38;">
+      <nav aria-label="مسیر راهنما" style="font-size:0.75rem;color:#7A7874;margin-bottom:1rem;">
+        <a href="/" style="color:#334155;font-weight:700;">خانه</a> / <span>نمونه فرم‌ها و دادخواست‌های قضایی</span>
+      </nav>
+      <header style="background:#0F172A;color:#fff;border-radius:1.5rem;padding:1.75rem;margin-bottom:1.5rem;">
+        <h1 style="font-size:1.5rem;font-weight:900;margin:0 0 0.5rem;">نمونه فرم‌ها، دادخواست‌ها، قولنامه‌ها و قراردادهای آماده</h1>
+        <p style="font-size:0.95rem;color:#CBD5E1;line-height:1.8;margin:0;">نمونه‌های استاندارد و قابل ویرایش دادخواست، لایحه، اظهارنامه و شکواییه به همراه قولنامه خودرو و ملک، اجاره‌نامه، قرارداد کار، شراکت و فریلنسری با مستندات قانونی و سوالات پرتکرار.</p>
+      </header>
+      <main>
+        ${cards}
+      </main>
+    </div>
+  `.trim();
+}
+
+function buildFormBody(form: LegalFormTemplate): string {
+  const attachments = form.requiredAttachments.map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+  const notes = form.importantNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join("");
+  const laws = form.legalBasis.map((l) => `<li>${escapeHtml(l)}</li>`).join("");
+  const witnessSection = form.witnessTemplate
+    ? `<section style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.5rem;margin-bottom:1.25rem;"><h2 style="font-size:1.1rem;font-weight:800;margin:0 0 0.75rem;">${escapeHtml(form.witnessTemplateTitle || "نمونه فرم استشهادیه شهود")}</h2><pre style="white-space:pre-wrap;font-family:'Vazirmatn',sans-serif;line-height:2;background:#FAF8F5;padding:1rem;border-radius:1rem;">${escapeHtml(form.witnessTemplate)}</pre></section>`
+    : "";
+  const faqsSection = form.faqs.length
+    ? `<section id="form-faq" style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.5rem;margin-bottom:1.25rem;"><h2 style="font-size:1.1rem;font-weight:800;margin:0 0 1rem;">سوالات پرتکرار درباره این فرم</h2>${form.faqs
+        .map(
+          (f) =>
+            `<details open style="border:1px solid #E5E2D9;border-radius:1rem;padding:0.9rem 1rem;margin-bottom:0.75rem;background:#FAF8F5;"><summary style="font-weight:800;color:#0F172A;cursor:pointer;">${escapeHtml(f.question)}</summary><p style="font-size:0.9rem;line-height:1.9;color:#5C5A55;margin:0.5rem 0 0;">${escapeHtml(f.answer)}</p></details>`
+        )
+        .join("")}</section>`
+    : "";
+  const keywordsSection = form.keywords.length
+    ? `<section style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.25rem;margin-bottom:1.25rem;"><h2 style="font-size:0.95rem;font-weight:800;margin:0 0 0.65rem;">کلمات کلیدی و موضوعات مرتبط</h2><div style="display:flex;flex-wrap:wrap;gap:0.5rem;">${form.keywords
+        .map(
+          (kw) =>
+            `<span style="background:#FAF8F5;border:1px solid #EBE8E0;border-radius:0.75rem;padding:0.25rem 0.65rem;font-size:0.78rem;color:#5C5A55;">${escapeHtml(kw)}</span>`
+        )
+        .join("")}</div></section>`
+    : "";
+
+  return `
+    <article dir="rtl" style="max-width:860px;margin:0 auto;padding:1.5rem 1rem;font-family:'Vazirmatn',sans-serif;color:#3D3B38;">
+      <nav aria-label="مسیر راهنما" style="font-size:0.75rem;color:#7A7874;margin-bottom:1rem;">
+        <a href="/" style="color:#334155;font-weight:700;">خانه</a> /
+        <a href="/forms" style="color:#334155;font-weight:700;">نمونه فرم‌ها و دادخواست‌ها</a> /
+        <span>${escapeHtml(form.title)}</span>
+      </nav>
+      <header style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.75rem;margin-bottom:1.25rem;">
+        <p style="font-size:0.8rem;color:#4338CA;font-weight:700;margin:0 0 0.5rem;">
+          ${escapeHtml(form.formType)} · ${escapeHtml(form.category)} · به‌روزرسانی:
+          <time datetime="${escapeHtml(form.updatedAt)}">${escapeHtml(formatPersianDate(form.updatedAt))}</time>
+        </p>
+        <h1 style="font-size:1.5rem;font-weight:900;color:#0F172A;line-height:1.5;margin:0 0 0.75rem;">${escapeHtml(form.title)}</h1>
+        <p style="font-size:0.95rem;color:#5C5A55;line-height:1.9;margin:0 0 0.75rem;">${escapeHtml(form.summary)}</p>
+        <p style="font-size:0.875rem;color:#0F172A;margin:0;"><strong>مرجع صالح:</strong> ${escapeHtml(form.competentCourt)}</p>
+      </header>
+      <section style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.5rem;margin-bottom:1.25rem;">
+        <h2 style="font-size:1rem;font-weight:800;margin:0 0 0.5rem;">مدارک و پیوست‌های مورد نیاز</h2>
+        <ul style="padding-right:1.25rem;line-height:1.9;">${attachments}</ul>
+        <h2 style="font-size:1rem;font-weight:800;margin:1rem 0 0.5rem;">نکات مهم پیش از ثبت</h2>
+        <ul style="padding-right:1.25rem;line-height:1.9;">${notes}</ul>
+      </section>
+      <section style="background:#fff;border:1px solid #E5E2D9;border-radius:1.5rem;padding:1.5rem;margin-bottom:1.25rem;">
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0 0 0.75rem;">متن آماده ${escapeHtml(form.formType)}</h2>
+        <pre style="white-space:pre-wrap;font-family:'Vazirmatn',sans-serif;line-height:2;background:#FAF8F5;padding:1rem;border-radius:1rem;">${escapeHtml(form.templateText)}</pre>
+      </section>
+      ${witnessSection}
+      <section style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:1rem;padding:1rem;margin-bottom:1.25rem;">
+        <h2 style="font-size:1rem;font-weight:800;margin:0 0 0.5rem;">مستندات قانونی</h2>
+        <ul style="padding-right:1.25rem;margin:0;line-height:1.8;">${laws}</ul>
+      </section>
+      ${faqsSection}
+      ${keywordsSection}
+      <p style="margin-top:1.25rem;"><a href="/forms" style="color:#0F172A;font-weight:800;">بازگشت به فهرست نمونه فرم‌ها و دادخواست‌ها</a></p>
+    </article>
+  `.trim();
+}
+
 function buildSitemapXml(): string {
-  const latestUpdate = LEGAL_GUIDES.reduce(
-    (max, g) => (g.updatedAt > max ? g.updatedAt : max),
+  const allDates = [...LEGAL_GUIDES.map((g) => g.updatedAt), ...LEGAL_FORMS.map((f) => f.updatedAt)];
+  const latestUpdate = allDates.reduce(
+    (max, d) => (d > max ? d : max),
     "2026-12-26"
   );
 
@@ -312,6 +424,15 @@ function buildSitemapXml(): string {
     (g) => `  <url>
     <loc>${SITE_ORIGIN}/guides/${escapeHtml(g.slug)}</loc>
     <lastmod>${escapeHtml(g.updatedAt)}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>`
+  ).join("\n");
+
+  const formUrls = LEGAL_FORMS.map(
+    (f) => `  <url>
+    <loc>${SITE_ORIGIN}/forms/${escapeHtml(f.slug)}</loc>
+    <lastmod>${escapeHtml(f.updatedAt)}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>`
@@ -337,6 +458,13 @@ function buildSitemapXml(): string {
     <priority>0.9</priority>
   </url>
 ${guideUrls}
+  <url>
+    <loc>${SITE_ORIGIN}/forms</loc>
+    <lastmod>${latestUpdate}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+${formUrls}
 </urlset>
 `;
 }
@@ -479,6 +607,133 @@ export function seoPrerenderPlugin(): Plugin {
             ldJson: { "@context": "https://schema.org", "@graph": graph },
             rootFallbackHtml: articleBody,
             noscriptHtml: articleBody,
+          }),
+          "utf8"
+        );
+      }
+
+      // 3.5 Pre-render /forms hub and every /forms/:slug template page
+      const formsUrl = `${SITE_ORIGIN}/forms`;
+      const formsTitle = "نمونه دادخواست، قولنامه و قرارداد کاری | ابلاغ‌یار";
+      const formsDescription =
+        "نمونه آماده دادخواست اعسار، واخواهی، چک صیادی، اظهارنامه و شکواییه به همراه قولنامه خودرو و ملک، اجاره‌نامه، قرارداد کار، شراکت و فریلنسری با مستندات قانونی.";
+      const formsHubBody = buildFormsHubBody();
+      const formsOutDir = path.join(distDir, "forms");
+      fs.mkdirSync(formsOutDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(formsOutDir, "index.html"),
+        renderRouteHtml(templateHtml, {
+          url: formsUrl,
+          title: formsTitle,
+          description: formsDescription,
+          ogType: "website",
+          imageAlt: "بانک نمونه دادخواست‌ها، قولنامه‌ها و قراردادهای کاری ابلاغ‌یار",
+          keywords:
+            "نمونه دادخواست, نمونه قولنامه خودرو, قولنامه ملک قانون ۱۴۰۳, نمونه اجاره نامه, قرارداد کار مدت موقت, قرارداد مشارکت مدنی, قرارداد فریلنسری, اعسار مهریه, واخواهی, اجراییه چک صیادی, اظهارنامه مطالبه وجه, شکواییه کلاهبرداری اینترنتی, تامین دلیل, ابلاغ‌یار",
+          ldJson: {
+            "@context": "https://schema.org",
+            "@graph": [
+              {
+                "@type": "BreadcrumbList",
+                itemListElement: [
+                  { "@type": "ListItem", position: 1, name: "خانه", item: `${SITE_ORIGIN}/` },
+                  { "@type": "ListItem", position: 2, name: "نمونه فرم‌ها و دادخواست‌ها", item: formsUrl },
+                ],
+              },
+              {
+                "@type": "CollectionPage",
+                "@id": `${formsUrl}#collection`,
+                url: formsUrl,
+                name: formsTitle,
+                description: formsDescription,
+                inLanguage: "fa-IR",
+                isPartOf: { "@id": `${SITE_ORIGIN}/#website` },
+                mainEntity: {
+                  "@type": "ItemList",
+                  numberOfItems: LEGAL_FORMS.length,
+                  itemListElement: LEGAL_FORMS.map((f, i) => ({
+                    "@type": "ListItem",
+                    position: i + 1,
+                    name: f.title,
+                    url: `${SITE_ORIGIN}/forms/${f.slug}`,
+                  })),
+                },
+              },
+            ],
+          },
+          rootFallbackHtml: formsHubBody,
+          noscriptHtml: formsHubBody,
+        }),
+        "utf8"
+      );
+
+      for (const form of LEGAL_FORMS) {
+        const formUrl = `${SITE_ORIGIN}/forms/${form.slug}`;
+        const formBody = buildFormBody(form);
+        const formGraph: Record<string, unknown>[] = [
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "خانه", item: `${SITE_ORIGIN}/` },
+              { "@type": "ListItem", position: 2, name: "نمونه فرم‌ها و دادخواست‌ها", item: formsUrl },
+              { "@type": "ListItem", position: 3, name: form.title, item: formUrl },
+            ],
+          },
+          {
+            "@type": "Article",
+            "@id": `${formUrl}#form`,
+            headline: form.title,
+            description: form.metaDescription,
+            articleSection: form.category,
+            keywords: form.keywords.join(", "),
+            inLanguage: "fa-IR",
+            wordCount: countFormWords(form),
+            datePublished: form.updatedAt,
+            dateModified: form.updatedAt,
+            image: [OG_IMAGE],
+            author: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
+            publisher: {
+              "@type": "Organization",
+              name: SITE_NAME,
+              logo: { "@type": "ImageObject", url: LOGO_IMAGE, width: 512, height: 512 },
+            },
+            mainEntityOfPage: { "@type": "WebPage", "@id": formUrl },
+            citation: form.legalBasis,
+          },
+        ];
+        if (form.faqs.length > 0) {
+          formGraph.push({
+            "@type": "FAQPage",
+            "@id": `${formUrl}#faq`,
+            mainEntity: form.faqs.map((faq) => ({
+              "@type": "Question",
+              name: faq.question,
+              acceptedAnswer: {
+                "@type": "Answer",
+                text: faq.answer,
+              },
+            })),
+          });
+        }
+        const formOutDir = path.join(formsOutDir, form.slug);
+        fs.mkdirSync(formOutDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(formOutDir, "index.html"),
+          renderRouteHtml(templateHtml, {
+            url: formUrl,
+            title: form.seoTitle,
+            description: form.metaDescription,
+            ogType: "article",
+            imageAlt: form.title,
+            keywords: form.keywords.join(", "),
+            articleMeta: {
+              publishedAt: form.updatedAt,
+              updatedAt: form.updatedAt,
+              section: form.category,
+            },
+            ldJson: { "@context": "https://schema.org", "@graph": formGraph },
+            rootFallbackHtml: formBody,
+            noscriptHtml: formBody,
           }),
           "utf8"
         );

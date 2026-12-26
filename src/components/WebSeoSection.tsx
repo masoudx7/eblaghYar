@@ -11,8 +11,10 @@ import {
   BookOpenCheck,
   BookOpen,
   ArrowLeft,
+  FileSignature,
 } from "lucide-react";
 import { LEGAL_GUIDES } from "../data/legalGuides";
+import { LEGAL_FORMS } from "../data/legalForms";
 
 interface WebSeoSectionProps {
   onNavigateGuide?: (path: string) => void;
@@ -290,6 +292,64 @@ export const WebSeoSection: React.FC<WebSeoSectionProps> = ({ onNavigateGuide })
               </div>
               <span className="text-[11px] font-bold text-[#5A6D52] inline-flex items-center gap-1">
                 <span>مطالعه مقاله و مستندات قانونی</span>
+                <ArrowLeft className="w-3 h-3" />
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      {/* بخش بانک نمونه فرم‌ها و دادخواست‌های آماده */}
+      <section
+        id="legal-forms"
+        aria-labelledby="legal-forms-heading"
+        className="bg-white rounded-3xl border border-[#E5E2D9] p-6 sm:p-8 shadow-xs"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold mb-2">
+              <FileSignature className="w-3.5 h-3.5 text-amber-700" />
+              <span>نمونه اوراق قضایی آماده</span>
+            </span>
+            <h2 id="legal-forms-heading" className="text-lg sm:text-xl font-black text-[#3D3B38]">
+              بانک نمونه دادخواست، قولنامه و قراردادهای کاری
+            </h2>
+            <p className="text-xs sm:text-sm text-[#7A7874] mt-1">
+              اعسار مهریه، واخواهی، واریز اشتباهی، رفع مسدودی فتا، چک صیادی، قولنامه خودرو و ملک، اجاره‌نامه، قرارداد کار، شراکت و فریلنسری
+            </p>
+          </div>
+          <a
+            href="/forms"
+            onClick={(e) => handleGuideLink(e, "/forms")}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0 self-start sm:self-center"
+          >
+            <span>همه نمونه فرم‌ها</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {LEGAL_FORMS.map((item) => (
+            <a
+              key={item.slug}
+              href={`/forms/${item.slug}`}
+              onClick={(e) => handleGuideLink(e, `/forms/${item.slug}`)}
+              className="p-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3F1ED] border border-[#EBE8E0] hover:border-[#7A8C70] transition-all flex flex-col justify-between gap-2.5"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-indigo-700">{item.formType}</span>
+                  <span className="text-[#7A7874]">{item.category}</span>
+                </div>
+                <h3 className="text-sm font-black text-[#3D3B38] leading-snug">
+                  {item.title}
+                </h3>
+                <p className="text-xs text-[#6B6862] leading-relaxed line-clamp-2">
+                  {item.summary}
+                </p>
+              </div>
+              <span className="text-[11px] font-bold text-[#5A6D52] inline-flex items-center gap-1">
+                <span>مشاهده، کپی و چاپ فرم</span>
                 <ArrowLeft className="w-3 h-3" />
               </span>
             </a>

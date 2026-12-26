@@ -18,8 +18,10 @@ import { AdminPanelModal } from "./components/AdminPanelModal";
 import { WebCatalogSection } from "./components/WebCatalogSection";
 import { WebSeoSection } from "./components/WebSeoSection";
 import { LegalGuidesPage } from "./components/LegalGuidesPage";
+import { LegalFormsPage } from "./components/LegalFormsPage";
 import { IOSPwaAssistantBanner, OfflineIndicator } from "./components/PWAInstallButton";
 import { LEGAL_GUIDES, getLegalGuideBySlug } from "./data/legalGuides";
+import { LEGAL_FORMS, getLegalFormBySlug } from "./data/legalForms";
 import {
   JudicialNoticeAnalysis,
   AnalysisHistoryItem,
@@ -264,38 +266,67 @@ export default function App() {
     const guideMatch = cleanPath.match(/^\/guides\/([^/]+)$/);
     const isGuidesHub = cleanPath === "/guides";
     const activeArticle = guideMatch ? getLegalGuideBySlug(guideMatch[1]) : undefined;
-    const isNotFoundRoute = Boolean((guideMatch && !activeArticle) || (!isGuidesHub && !guideMatch && cleanPath !== "/"));
+    const formMatch = cleanPath.match(/^\/forms\/([^/]+)$/);
+    const isFormsHub = cleanPath === "/forms";
+    const activeForm = formMatch ? getLegalFormBySlug(formMatch[1]) : undefined;
+    const isNotFoundRoute = Boolean(
+      (guideMatch && !activeArticle) ||
+        (formMatch && !activeForm) ||
+        (!isGuidesHub && !guideMatch && !isFormsHub && !formMatch && cleanPath !== "/")
+    );
 
     const defaultTitle = "ابلاغ‌یار - سامانه هوشمند تحلیل ابلاغیه قضایی ثنا";
     const defaultDescription =
       "فایل PDF، عکس یا متن ابلاغیه ثنا را بارگذاری کنید و در چند ثانیه خلاصه ساده، نقش پرونده، مهلت واخواهی و تجدیدنظر و گام‌های اقدام حقوقی را دریافت کنید.";
+    const defaultKeywords =
+      "تحلیل ابلاغیه قضایی, ابلاغیه ثنا, خواندن ابلاغیه ثنا, تفسیر ابلاغیه دادگاه, سامانه ثنا, عدل ایران, استخراج مهلت قانونی, مهلت واخواهی و تجدیدنظر, تشخیص شاکی و متهم, پیش‌نویس لایحه دفاعیه, ابلاغ‌یار";
     const defaultImageAlt = "ابلاغ‌یار - سامانه هوشمند تحلیل و ساده‌سازی ابلاغیه قضایی ثنا";
 
     const pageTitle = activeArticle
       ? activeArticle.seoTitle
+      : activeForm
+      ? activeForm.seoTitle
       : isGuidesHub
       ? "مقالات حقوقی و آموزش ابلاغیه ثنا | ابلاغ‌یار"
+      : isFormsHub
+      ? "نمونه دادخواست، قولنامه و قرارداد کاری | ابلاغ‌یار"
       : isNotFoundRoute
       ? "صفحه یافت نشد | ابلاغ‌یار"
       : defaultTitle;
 
     const pageDescription = activeArticle
       ? activeArticle.metaDescription
+      : activeForm
+      ? activeForm.metaDescription
       : isGuidesHub
       ? "مرجع مقالات کاربردی درباره خواندن ابلاغیه سامانه ثنا، محاسبه مهلت واخواهی و تجدیدنظر، احضاریه دادسرا، چک صیادی، رفع مسدودی حساب بانکی و قوانین ایران."
+      : isFormsHub
+      ? "نمونه آماده دادخواست اعسار، واخواهی، چک صیادی، اظهارنامه و شکواییه به همراه قولنامه خودرو و ملک، اجاره‌نامه، قرارداد کار، شراکت و فریلنسری با مستندات قانونی."
       : isNotFoundRoute
-      ? "صفحه مورد نظر در سامانه ابلاغ‌یار یافت نشد. می‌توانید از صفحه اصلی یا دانشنامه مقالات حقوقی استفاده کنید."
+      ? "صفحه مورد نظر در سامانه ابلاغ‌یار یافت نشد. می‌توانید از صفحه اصلی، نمونه فرم‌ها یا دانشنامه مقالات حقوقی استفاده کنید."
       : defaultDescription;
 
+    const pageKeywords = activeArticle
+      ? `${activeArticle.category}, ${activeArticle.title}, ابلاغیه ثنا, ابلاغ‌یار`
+      : activeForm
+      ? activeForm.keywords.join(", ")
+      : isFormsHub
+      ? "نمونه دادخواست, نمونه قولنامه خودرو, قولنامه ملک قانون ۱۴۰۳, نمونه اجاره نامه, قرارداد کار مدت موقت, قرارداد مشارکت مدنی, قرارداد فریلنسری, اعسار مهریه, واخواهی, اجراییه چک صیادی, اظهارنامه مطالبه وجه, شکواییه کلاهبرداری اینترنتی, تامین دلیل, ابلاغ‌یار"
+      : defaultKeywords;
+
     const canonicalHref =
-      activeArticle || isGuidesHub
+      activeArticle || isGuidesHub || activeForm || isFormsHub
         ? `${rawOrigin}${cleanPath}`
         : `${rawOrigin}/`;
 
     const imageAlt = activeArticle
       ? activeArticle.title
+      : activeForm
+      ? activeForm.title
       : isGuidesHub
       ? "دانشنامه و مقالات حقوقی ابلاغ‌یار"
+      : isFormsHub
+      ? "بانک نمونه فرم‌ها و دادخواست‌های قضایی ابلاغ‌یار"
       : defaultImageAlt;
 
     document.title = pageTitle;
@@ -321,10 +352,12 @@ export default function App() {
       ? "noindex, follow"
       : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
 
+    const isArticleType = Boolean(activeArticle || activeForm);
     setMeta('meta[name="description"]', pageDescription);
+    setMeta('meta[name="keywords"]', pageKeywords);
     setMeta('meta[name="robots"]', robotsValue);
     setMeta('meta[name="googlebot"]', isNotFoundRoute ? "noindex, follow" : "index, follow");
-    setMeta('meta[property="og:type"]', activeArticle ? "article" : "website");
+    setMeta('meta[property="og:type"]', isArticleType ? "article" : "website");
     setMeta('meta[property="og:title"]', pageTitle);
     setMeta('meta[property="og:description"]', pageDescription);
     setMeta('meta[property="og:url"]', canonicalHref);
@@ -333,9 +366,9 @@ export default function App() {
     setMeta('meta[name="twitter:description"]', pageDescription);
     setMeta('meta[name="twitter:image:alt"]', imageAlt);
 
-    upsertPropertyMeta("article:published_time", activeArticle ? activeArticle.publishedAt : null);
-    upsertPropertyMeta("article:modified_time", activeArticle ? activeArticle.updatedAt : null);
-    upsertPropertyMeta("article:section", activeArticle ? activeArticle.category : null);
+    upsertPropertyMeta("article:published_time", activeArticle ? activeArticle.publishedAt : activeForm ? activeForm.updatedAt : null);
+    upsertPropertyMeta("article:modified_time", activeArticle ? activeArticle.updatedAt : activeForm ? activeForm.updatedAt : null);
+    upsertPropertyMeta("article:section", activeArticle ? activeArticle.category : activeForm ? activeForm.category : null);
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.setAttribute("href", canonicalHref);
@@ -417,6 +450,89 @@ export default function App() {
                 position: i + 1,
                 name: g.title,
                 url: `${rawOrigin}/guides/${g.slug}`,
+              })),
+            },
+          },
+        ],
+      };
+      const scriptEl = existingDynamicLd || document.createElement("script");
+      scriptEl.id = "dynamic-route-ldjson";
+      scriptEl.setAttribute("type", "application/ld+json");
+      scriptEl.textContent = JSON.stringify(ldJson);
+      if (!existingDynamicLd) document.head.appendChild(scriptEl);
+    } else if (activeForm) {
+      const graph: Record<string, unknown>[] = [
+        {
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "خانه", item: `${rawOrigin}/` },
+            { "@type": "ListItem", position: 2, name: "نمونه فرم‌ها و دادخواست‌ها", item: `${rawOrigin}/forms` },
+            { "@type": "ListItem", position: 3, name: activeForm.title, item: canonicalHref },
+          ],
+        },
+        {
+          "@type": "Article",
+          "@id": `${canonicalHref}#form`,
+          headline: activeForm.title,
+          description: activeForm.metaDescription,
+          articleSection: activeForm.category,
+          keywords: activeForm.keywords.join(", "),
+          inLanguage: "fa-IR",
+          datePublished: activeForm.updatedAt,
+          dateModified: activeForm.updatedAt,
+          image: [`${rawOrigin}/og-image.jpg`],
+          author: { "@type": "Organization", name: "ابلاغ‌یار", url: `${rawOrigin}/` },
+          publisher: {
+            "@type": "Organization",
+            name: "ابلاغ‌یار",
+            logo: { "@type": "ImageObject", url: `${rawOrigin}/icon.png`, width: 512, height: 512 },
+          },
+          mainEntityOfPage: { "@type": "WebPage", "@id": canonicalHref },
+          citation: activeForm.legalBasis,
+        },
+      ];
+      if (activeForm.faqs.length > 0) {
+        graph.push({
+          "@type": "FAQPage",
+          "@id": `${canonicalHref}#faq`,
+          mainEntity: activeForm.faqs.map((faq) => ({
+            "@type": "Question",
+            name: faq.question,
+            acceptedAnswer: { "@type": "Answer", text: faq.answer },
+          })),
+        });
+      }
+      const scriptEl = existingDynamicLd || document.createElement("script");
+      scriptEl.id = "dynamic-route-ldjson";
+      scriptEl.setAttribute("type", "application/ld+json");
+      scriptEl.textContent = JSON.stringify({ "@context": "https://schema.org", "@graph": graph });
+      if (!existingDynamicLd) document.head.appendChild(scriptEl);
+    } else if (isFormsHub) {
+      const ldJson = {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "خانه", item: `${rawOrigin}/` },
+              { "@type": "ListItem", position: 2, name: "نمونه فرم‌ها و دادخواست‌ها", item: canonicalHref },
+            ],
+          },
+          {
+            "@type": "CollectionPage",
+            "@id": `${canonicalHref}#collection`,
+            url: canonicalHref,
+            name: pageTitle,
+            description: pageDescription,
+            inLanguage: "fa-IR",
+            mainEntity: {
+              "@type": "ItemList",
+              numberOfItems: LEGAL_FORMS.length,
+              itemListElement: LEGAL_FORMS.map((f, i) => ({
+                "@type": "ListItem",
+                position: i + 1,
+                name: f.title,
+                url: `${rawOrigin}/forms/${f.slug}`,
               })),
             },
           },
@@ -1044,6 +1160,7 @@ export default function App() {
         onOpenWebOrders={!Capacitor.isNativePlatform() ? () => setIsWebOrdersOpen(true) : undefined}
         onOpenAdminPanel={!Capacitor.isNativePlatform() ? () => setIsAdminPanelOpen(true) : undefined}
         onOpenGuides={!Capacitor.isNativePlatform() ? () => navigateWebPath("/guides") : undefined}
+        onOpenForms={!Capacitor.isNativePlatform() ? () => navigateWebPath("/forms") : undefined}
       />
 
       {/* Main Container */}
@@ -1440,6 +1557,18 @@ export default function App() {
             onNavigate={navigateWebPath}
             onStartAnalyze={() => navigateWebPath("/")}
           />
+        ) : !Capacitor.isNativePlatform() &&
+          !currentAnalysis &&
+          (webRoutePath === "/forms" || webRoutePath.startsWith("/forms/")) ? (
+          <LegalFormsPage
+            slug={
+              webRoutePath.startsWith("/forms/")
+                ? webRoutePath.replace(/^\/forms\//, "").replace(/\/+$/, "")
+                : null
+            }
+            onNavigate={navigateWebPath}
+            onStartAnalyze={() => navigateWebPath("/")}
+          />
         ) : !currentAnalysis ? (
           <>
             <UploadZone
@@ -1499,6 +1628,16 @@ export default function App() {
                     className="text-slate-700 hover:text-slate-900 font-bold"
                   >
                     مقالات و قوانین حقوقی
+                  </a>
+                  <a
+                    href="/forms"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateWebPath("/forms");
+                    }}
+                    className="text-slate-700 hover:text-slate-900 font-bold"
+                  >
+                    نمونه فرم‌ها و دادخواست‌ها
                   </a>
                   <a
                     href="#services-pricing"

@@ -19,6 +19,10 @@ async function startServer() {
       const notFoundPath = path.join(distPath, "404.html");
       res.status(404).sendFile(notFoundPath);
     });
+    app.get("/forms/*", (req, res) => {
+      const notFoundPath = path.join(distPath, "404.html");
+      res.status(404).sendFile(notFoundPath);
+    });
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

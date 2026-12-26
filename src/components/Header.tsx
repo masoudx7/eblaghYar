@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   ReceiptText,
   BookOpen,
+  FileSignature,
 } from "lucide-react";
 import { WebUserProfile } from "../services/webAuth";
 import { PWAInstallButton } from "./PWAInstallButton";
@@ -39,6 +40,7 @@ interface HeaderProps {
   onOpenWebOrders?: () => void;
   onOpenAdminPanel?: () => void;
   onOpenGuides?: () => void;
+  onOpenForms?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -60,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWebOrders,
   onOpenAdminPanel,
   onOpenGuides,
+  onOpenForms,
 }) => {
   const isNative = Capacitor.isNativePlatform();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -162,6 +165,19 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <BookOpen className="w-3.5 h-3.5 text-blue-600" />
                   <span>مقالات حقوقی</span>
+                </a>
+              )}
+              {onOpenForms && (
+                <a
+                  href="/forms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenForms();
+                  }}
+                  className="hidden md:flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FileSignature className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>فرم‌ها و قراردادها</span>
                 </a>
               )}
               <a

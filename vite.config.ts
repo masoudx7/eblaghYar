@@ -63,7 +63,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
-          globIgnores: ['guides/**', '404.html'],
+          globIgnores: ['guides/**', 'forms/**', '404.html'],
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/2169995\.txt$/,
