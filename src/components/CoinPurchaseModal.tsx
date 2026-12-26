@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Coins, Crown, Check, Sparkles, X, ShieldCheck } from "lucide-react";
-import { getActiveStore, processDynamicPayment } from "../services/paymentRouter";
+import { consumeDynamicPurchase, getActiveStore, processDynamicPayment } from "../services/paymentRouter";
 
 interface CoinPurchaseModalProps {
   isOpen: boolean;
@@ -47,6 +47,13 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 
 
       if (result && result.success) {
+        if (productType !== 'premium' && result.purchase?.purchaseToken) {
+          try {
+            await consumeDynamicPurchase(String(result.purchase.purchaseToken));
+          } catch (consumeErr) {
+            console.warn("Failed to consume coin pack purchase:", consumeErr);
+          }
+        }
         if (productType === 'premium') {
           setSuccessMessage("اکانت یک ساله (سقف ۳ تحلیل ابلاغیه در هر روز) با موفقیت فعال شد!");
           onSuccessUpdate(freeTokens, true);

@@ -141,6 +141,9 @@ export const processDynamicPayment = async (
       if (e?.message === 'CANCELLED' || e?.code === 'CANCELLED') {
         throw new Error('CANCELLED');
       }
+      if (String(e?.message || '').includes('هنوز آماده نشده')) {
+        myketInitPromise = null;
+      }
       throw e;
     }
   }

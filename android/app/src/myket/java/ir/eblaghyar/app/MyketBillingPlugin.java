@@ -52,12 +52,14 @@ public class MyketBillingPlugin extends Plugin {
                 }
 
                 helper = new IabHelper(activity, rsaPublicKey.trim());
+                helper.enableDebugLogging(true, "MyketBilling");
                 helper.startSetup(new IabHelper.OnIabSetupFinishedListener() {
                     @Override
                     public void onIabSetupFinished(IabResult result) {
                         if (!result.isSuccess()) {
                             isReady = false;
-                            call.reject("اتصال به مایکت برقرار نشد: " + result.getMessage());
+                            String detail = result.getMessage() + " (code=" + result.getResponse() + ", pkg=" + activity.getPackageName() + ")";
+                            call.reject("اتصال به مایکت برقرار نشد: " + detail, String.valueOf(result.getResponse()));
                             return;
                         }
                         isReady = true;
@@ -95,12 +97,16 @@ public class MyketBillingPlugin extends Plugin {
             return;
         }
 
+        final String cleanSku = productId.trim();
+        final String cleanPayload = payload != null ? payload.trim() : "";
+        final String pkgName = activity.getPackageName();
+
         activity.runOnUiThread(() -> {
             try {
                 purchaseInProgress = true;
                 helper.launchPurchaseFlow(
                     activity,
-                    productId.trim(),
+                    cleanSku,
                     ITEM_TYPE_INAPP,
                     new IabHelper.OnIabPurchaseFinishedListener() {
                         @Override
@@ -112,8 +118,16 @@ public class MyketBillingPlugin extends Plugin {
                                 if (code == BILLING_RESPONSE_RESULT_USER_CANCELED
                                         || code == IABHELPER_USER_CANCELLED) {
                                     call.reject("CANCELLED", "CANCELLED");
+                                } else if (code == 7) {
+                                    call.reject(
+                                        "این بسته قبلاً در مایکت خریداری شده و هنوز مصرف نشده است. (code=7, sku=" + cleanSku + ", pkg=" + pkgName + ")",
+                                        "ITEM_ALREADY_OWNED"
+                                    );
                                 } else {
-                                    call.reject("خطا در خرید مایکت: " + msg, String.valueOf(code));
+                                    call.reject(
+                                        "خطا در خرید مایکت: " + msg + " [code=" + code + ", sku=" + cleanSku + ", pkg=" + pkgName + "]",
+                                        String.valueOf(code)
+                                    );
                                 }
                                 return;
                             }
@@ -138,11 +152,11 @@ public class MyketBillingPlugin extends Plugin {
                             call.resolve(res);
                         }
                     },
-                    payload != null ? payload : ""
+                    cleanPayload
                 );
             } catch (Exception e) {
                 purchaseInProgress = false;
-                call.reject("خطا در شروع خرید مایکت: " + e.getMessage());
+                call.reject("خطا در شروع خرید مایکت: " + e.getMessage() + " [sku=" + cleanSku + ", pkg=" + pkgName + "]");
             }
         });
     }
