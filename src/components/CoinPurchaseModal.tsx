@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Coins, Crown, Check, Sparkles, X, ShieldCheck } from "lucide-react";
-import { processDynamicPayment } from "../services/paymentRouter";
+import { getActiveStore, processDynamicPayment } from "../services/paymentRouter";
 
 interface CoinPurchaseModalProps {
   isOpen: boolean;
@@ -27,6 +27,9 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 }) => {
   const [loadingType, setLoadingType] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const activeStore = getActiveStore();
+  const storeLabel = activeStore === "myket" ? "مایکت" : activeStore === "bazaar" ? "کافه بازار" : "زرین‌پال";
 
   if (!isOpen) return null;
 
@@ -88,7 +91,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
           </button>
         </div>
 
-        {/* Gateway removed - only Bazaar supported */}
+        {/* Active store payment gateway */}
         
         {successMessage && (
           <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-sm font-bold flex items-center gap-2 animate-in fade-in">
@@ -166,7 +169,7 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 
         <div className="text-center text-[11px] text-[#7A7874] flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-emerald-600"/>
-          <span>پرداخت امن از طریق کافه بازار</span>
+          <span>پرداخت امن از طریق {storeLabel}</span>
         </div>
       </div>
     </div>

@@ -1,56 +1,189 @@
-name: Build Android Bazaar & Myket APK
+name: Build Android Bazaar & Myket APKs
 
 on:
   push:
     branches: [ "main", "web" ]
   workflow_dispatch:
+    inputs:
+      myket_application_id:
+        description: "Package ID for Myket APK (default: ir.eblaghyar.app.myket)"
+        required: false
+        default: "ir.eblaghyar.app.myket"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: Build ${{ matrix.label }} APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - store: bazaar
+            label: Bazaar
+            gradle_task: assembleBazaarRelease
+            apk_dir: android/app/build/outputs/apk/bazaar/release
+            artifact_name: app-bazaar-release-apk
+          - store: myket
+            label: Myket
+            gradle_task: assembleMyketRelease
+            apk_dir: android/app/build/outputs/apk/myket/release
+            artifact_name: app-myket-release-apk
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: 'npm'
+          node-version: "22"
+          cache: "npm"
 
-      - name: Install Dependencies & Build Web
-        run: |
-          npm install
-          npm run build
-
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-          cache: 'gradle'
+          distribution: "temurin"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Web Bundle for ${{ matrix.label }}
+        env:
+          VITE_ACTIVE_STORE: ${{ matrix.store }}
+          BAZAAR_KEY: ${{ secrets.BAZAAR_RSA_PUBLIC_KEY }}
+          MYKET_KEY: ${{ secrets.MYKET_RSA_PUBLIC_KEY }}
+        run: |
+          if [ "${{ matrix.store }}" = "myket" ]; then
+            export VITE_STORE_RSA_KEY="$MYKET_KEY"
+            if [ -z "$VITE_STORE_RSA_KEY" ]; then
+              echo "::warning::MYKET_RSA_PUBLIC_KEY secret is not configured. Myket in-app billing will not initialize until you add it in GitHub repository secrets."
+            fi
+          else
+            export VITE_STORE_RSA_KEY="$BAZAAR_KEY"
+          fi
+          npm run build
 
       - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Isolate Myket Build (Remove Cafe Bazaar Poolakey SDK & Permissions)
+        if: matrix.store == 'myket'
         run: |
-          npx cap sync android
+          node -e '
+            const fs = require("fs");
 
-      - name: Grant execute permission for gradlew
-        run: cd android && chmod +x gradlew
+            // 1. Remove Poolakey module from android/capacitor.settings.gradle
+            const settingsPath = "android/capacitor.settings.gradle";
+            if (fs.existsSync(settingsPath)) {
+              const raw = fs.readFileSync(settingsPath, "utf8");
+              const cleaned = raw
+                .split(/\r?\n/)
+                .filter((line) => !line.toLowerCase().includes("cafebazaar") && !line.toLowerCase().includes("poolakey"))
+                .join("\n");
+              fs.writeFileSync(settingsPath, cleaned, "utf8");
+            }
 
-      - name: Build Bazaar & Myket APKs (.apk)
+            // 2. Remove Poolakey dependency from android/app/capacitor.build.gradle
+            const buildPath = "android/app/capacitor.build.gradle";
+            if (fs.existsSync(buildPath)) {
+              const raw = fs.readFileSync(buildPath, "utf8");
+              const cleaned = raw
+                .split(/\r?\n/)
+                .filter((line) => !line.toLowerCase().includes("cafebazaar") && !line.toLowerCase().includes("poolakey"))
+                .join("\n");
+              fs.writeFileSync(buildPath, cleaned, "utf8");
+            }
+
+            // 3. Remove Poolakey entry from capacitor.plugins.json
+            const pluginsPath = "android/app/src/main/assets/capacitor.plugins.json";
+            if (fs.existsSync(pluginsPath)) {
+              const list = JSON.parse(fs.readFileSync(pluginsPath, "utf8"));
+              const filtered = list.filter(
+                (p) => !String(p.pkg || "").toLowerCase().includes("cafebazaar") && !String(p.classpath || "").toLowerCase().includes("poolakey")
+              );
+              fs.writeFileSync(pluginsPath, JSON.stringify(filtered, null, "\t") + "\n", "utf8");
+            }
+          '
+          echo "=== Verifying Poolakey removal from Myket Gradle config ==="
+          if grep -riE "cafebazaar|poolakey" android/capacitor.settings.gradle android/app/capacitor.build.gradle android/app/src/main/assets/capacitor.plugins.json; then
+            echo "::error::Cafe Bazaar Poolakey reference leaked into Myket build configuration!"
+            exit 1
+          fi
+
+      - name: Prepare Signing Config
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > android/app/eblaghyar-release-key.jks
+            echo "KEYSTORE_PATH=eblaghyar-release-key.jks" >> "$GITHUB_ENV"
+            echo "ALLOW_DEBUG_SIGNING_FALLBACK=false" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          elif [ -f "android/app/eblaghyar-release-key.jks" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "KEYSTORE_PATH=eblaghyar-release-key.jks" >> "$GITHUB_ENV"
+            echo "ALLOW_DEBUG_SIGNING_FALLBACK=false" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Release keystore secrets (ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are missing. Building debug-signed preview APK so the artifact is installable for testing. Add those secrets before publishing to Cafe Bazaar or Myket."
+            echo "ALLOW_DEBUG_SIGNING_FALLBACK=true" >> "$GITHUB_ENV"
+            echo "mode=debug-fallback" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build ${{ matrix.label }} Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          MYKET_APPLICATION_ID: ${{ github.event.inputs.myket_application_id || vars.MYKET_APPLICATION_ID || 'ir.eblaghyar.app.myket' }}
         run: |
           cd android
-          ./gradlew assembleBazaarRelease assembleMyketRelease
+          chmod +x gradlew
+          ./gradlew ${{ matrix.gradle_task }} --stacktrace
 
-      - name: Upload Bazaar APK
+      - name: Verify APK Exists and Store Manifest Isolation
+        run: |
+          APK_FILE=$(ls ${{ matrix.apk_dir }}/*.apk | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::No APK produced in ${{ matrix.apk_dir }}"
+            exit 1
+          fi
+          echo "Built APK: $APK_FILE"
+          ls -lh "$APK_FILE"
+
+          if [ -n "$ANDROID_HOME" ]; then
+            AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -o -name aapt 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$AAPT" ]; then
+              PERMS=$("$AAPT" dump permissions "$APK_FILE" 2>/dev/null || true)
+              echo "=== APK Permissions ==="
+              echo "$PERMS"
+              if [ "${{ matrix.store }}" = "myket" ] && echo "$PERMS" | grep -qi "PAY_THROUGH_BAZAAR"; then
+                echo "::error::Myket APK still contains Cafe Bazaar permission PAY_THROUGH_BAZAAR!"
+                exit 1
+              fi
+              if [ "${{ matrix.store }}" = "bazaar" ] && echo "$PERMS" | grep -qi "ir.mservices.market.BILLING"; then
+                echo "::error::Bazaar APK contains Myket permission ir.mservices.market.BILLING!"
+                exit 1
+              fi
+            fi
+          fi
+
+      - name: Upload ${{ matrix.label }} APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-bazaar-release-apk
-          path: android/app/build/outputs/apk/bazaar/release/app-bazaar-release.apk
-
-      - name: Upload Myket APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-myket-release-apk
-          path: android/app/build/outputs/apk/myket/release/app-myket-release.apk
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.apk_dir }}/*.apk
+          if-no-files-found: error

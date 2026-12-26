@@ -11,14 +11,14 @@ android {
         versionCode 3
         versionName "1.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders = [
-            marketApplicationId: "com.farsitel.bazaar",
-            marketBindAddress: "com.farsitel.bazaar",
-            marketPermission: "com.farsitel.bazaar.permission.PAYMENT"
-        ]
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
     }
 
     flavorDimensions "store"
@@ -28,33 +28,37 @@ android {
             applicationId "ir.eblaghyar.app"
             manifestPlaceholders = [
                 marketApplicationId: "com.farsitel.bazaar",
-                marketBindAddress: "com.farsitel.bazaar",
-                marketPermission: "com.farsitel.bazaar.permission.PAYMENT"
+                marketBindAddress: "ir.cafebazaar.pardakht.InAppBillingService.BIND",
+                marketPermission: "com.farsitel.bazaar.permission.PAY_THROUGH_BAZAAR"
             ]
         }
         myket {
             dimension "store"
-            applicationId "ir.eblaghyar.app.myket"
+            applicationId (System.getenv("MYKET_APPLICATION_ID")?.trim() ?: "ir.eblaghyar.app.myket")
             manifestPlaceholders = [
                 marketApplicationId: "ir.mservices.market",
-                marketBindAddress: "ir.mservices.market",
-                marketPermission: "ir.mservices.market.permission.PAYMENT"
+                marketBindAddress: "ir.mservices.market.InAppBillingService.BIND",
+                marketPermission: "ir.mservices.market.BILLING"
             ]
         }
     }
 
-    // ✅ بخش تنظیمات امضای دیجیتال (Signing Config)
+    def keystorePath = System.getenv("KEYSTORE_PATH") ?: "eblaghyar-release-key.jks"
+    def keystoreFile = file(keystorePath)
+    def storePass = System.getenv("KEYSTORE_PASSWORD")
+    def keyAli = System.getenv("KEY_ALIAS")
+    def keyPass = System.getenv("KEY_PASSWORD")
+    def hasReleaseSigning = keystoreFile.exists() && storePass && keyAli && keyPass
+    def allowDebugSigningFallback = System.getenv("ALLOW_DEBUG_SIGNING_FALLBACK") == "true"
+
     signingConfigs {
-        release {
-            def keystorePath = System.getenv("KEYSTORE_PATH") ?: "eblaghyar-release-key.jks"
-            def storePass = System.getenv("KEYSTORE_PASSWORD")
-            def keyAli = System.getenv("KEY_ALIAS")
-            def keyPass = System.getenv("KEY_PASSWORD")
-            
-            storeFile file(keystorePath)
-            storePassword (storePass != null && !storePass.isEmpty() ? storePass : "eblaghyar123")
-            keyAlias (keyAli != null && !keyAli.isEmpty() ? keyAli : "eblaghyar-alias")
-            keyPassword (keyPass != null && !keyPass.isEmpty() ? keyPass : "eblaghyar123")
+        if (hasReleaseSigning) {
+            release {
+                storeFile keystoreFile
+                storePassword storePass
+                keyAlias keyAli
+                keyPassword keyPass
+            }
         }
     }
 
@@ -62,8 +66,12 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            // ✅ اتصال تنظیمات امضا به بیلد ریلیس
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else if (allowDebugSigningFallback) {
+                logger.warn("WARNING: Release keystore not found; falling back to debug signing for CI preview APK. Do NOT upload debug-signed APK to Cafe Bazaar or Myket.")
+                signingConfig signingConfigs.debug
+            }
         }
     }
 }
@@ -84,6 +92,9 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+
+    // Myket Billing SDK is scoped strictly to the myket flavor so it never enters the Bazaar APK
+    myketImplementation 'com.github.myketstore:myket-billing-client:1.7'
 }
 
 apply from: 'capacitor.build.gradle'

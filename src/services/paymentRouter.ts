@@ -1,17 +1,47 @@
 // src/services/paymentRouter.ts
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
 
-export type StoreType = 'bazaar' | 'web';
+export type StoreType = 'bazaar' | 'myket' | 'web';
+
+interface MyketPurchaseResult {
+  productId?: string;
+  purchaseToken?: string;
+  orderId?: string;
+  payload?: string;
+  originalJson?: string;
+  signature?: string;
+}
+
+interface MyketBillingPluginInterface {
+  initialize(options: { rsaPublicKey: string }): Promise<void>;
+  purchaseProduct(options: { productId: string; payload?: string }): Promise<MyketPurchaseResult>;
+  consumeProduct(options: { token: string }): Promise<void>;
+}
+
+const MyketBilling = registerPlugin<MyketBillingPluginInterface>('MyketBilling');
+
+const DEFAULT_BAZAAR_PUBLIC_KEY =
+  'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
+
+const PRODUCT_ID_MAP: Record<'coins_5' | 'coins_15' | 'premium', string> = {
+  coins_5: 'coin_5_pack',
+  coins_15: 'coin_15_pack',
+  premium: 'premium_1year',
+};
 
 export const getActiveStore = (): StoreType => {
   if (!Capacitor.isNativePlatform()) {
     return 'web';
   }
+  const buildStore = String(import.meta.env.VITE_ACTIVE_STORE || '').trim().toLowerCase();
+  if (buildStore === 'myket' || buildStore === 'bazaar') {
+    return buildStore;
+  }
   try {
     const saved = localStorage.getItem('eblaghyar_active_store');
-    if (saved === 'bazaar') {
-      return 'bazaar';
+    if (saved === 'myket' || saved === 'bazaar') {
+      return saved;
     }
   } catch {}
   return 'bazaar';
@@ -30,10 +60,26 @@ export const initDynamicBilling = async () => {
     return;
   }
 
+  const injectedRsaKey = String(import.meta.env.VITE_STORE_RSA_KEY || '').trim();
+
+  if (store === 'myket') {
+    if (!injectedRsaKey) {
+      console.warn('⚠️ Myket RSA public key (VITE_STORE_RSA_KEY) is not set for this build.');
+      return;
+    }
+    try {
+      await MyketBilling.initialize({ rsaPublicKey: injectedRsaKey });
+      console.log('✅ Myket billing initialized successfully');
+    } catch (e) {
+      console.error('Myket init error:', e);
+    }
+    return;
+  }
+
   if (store === 'bazaar') {
     try {
-      const RSA_PUBLIC_KEY = 'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
-      await (CafebazaarPoolakey.initialize as any)({ rsaPublicKey: RSA_PUBLIC_KEY });
+      const rsaKey = injectedRsaKey || DEFAULT_BAZAAR_PUBLIC_KEY;
+      await (CafebazaarPoolakey.initialize as any)({ rsaPublicKey: rsaKey });
       console.log('✅ Cafe Bazaar billing initialized successfully');
     } catch (e) {
       console.error('Cafe Bazaar init error:', e);
@@ -44,7 +90,7 @@ export const initDynamicBilling = async () => {
 export const processDynamicPayment = async (
   productType: 'coins_5' | 'coins_15' | 'premium',
   deviceId: string
-): Promise<{ success: boolean; message?: string }> => {
+): Promise<{ success: boolean; message?: string; purchase?: Record<string, any> }> => {
   const store = getActiveStore();
   console.log(`🛒 Processing payment via [${store.toUpperCase()}] for product: ${productType}`);
 
@@ -68,21 +114,30 @@ export const processDynamicPayment = async (
     }
   }
 
+  const productId = PRODUCT_ID_MAP[productType];
+  const payload = 'user_' + deviceId + '_' + Date.now();
+
+  if (store === 'myket') {
+    try {
+      const result = await MyketBilling.purchaseProduct({ productId, payload });
+      return { success: true, purchase: result };
+    } catch (e: any) {
+      if (e?.message === 'CANCELLED' || e?.code === 'CANCELLED') {
+        throw new Error('CANCELLED');
+      }
+      throw e;
+    }
+  }
+
   if (store === 'bazaar') {
-    const productIdMap: Record<string, string> = {
-      coins_5: 'coin_5_pack',
-      coins_15: 'coin_15_pack',
-      premium: 'premium_1year',
-    };
-    const productId = productIdMap[productType];
     try {
       const result = await CafebazaarPoolakey.purchaseProduct({
         productId,
-        payload: 'user_' + deviceId + '_' + Date.now(),
+        payload,
       });
-      return { success: true };
+      return { success: true, purchase: result };
     } catch (e: any) {
-      if (e.message === 'CANCELLED') {
+      if (e?.message === 'CANCELLED') {
         throw new Error('CANCELLED');
       }
       throw e;
@@ -91,3 +146,15 @@ export const processDynamicPayment = async (
 
   return { success: false, message: 'استور نامشخص است.' };
 };
+
+export const consumeDynamicPurchase = async (token: string) => {
+  const store = getActiveStore();
+  if (store === 'myket') {
+    await MyketBilling.consumeProduct({ token });
+    return;
+  }
+  if (store === 'bazaar') {
+    await CafebazaarPoolakey.consumeProduct({ token });
+  }
+};
+
