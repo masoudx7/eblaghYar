@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://tahlil-yar.ir/</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
@@ -13,7 +13,7 @@
   </url>
   <url>
     <loc>https://tahlil-yar.ir/guides</loc>
-    <lastmod>2026-12-25</lastmod>
+    <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
@@ -44,6 +44,36 @@
   <url>
     <loc>https://tahlil-yar.ir/guides/civil-court-hearing-ekhtariyeh</loc>
     <lastmod>2026-12-25</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://tahlil-yar.ir/guides/frozen-bank-account-and-lifting-order</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://tahlil-yar.ir/guides/sayadi-check-execution-without-court</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://tahlil-yar.ir/guides/landlord-deposit-recovery-and-eviction</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://tahlil-yar.ir/guides/wrong-bank-transfer-and-unjust-enrichment</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://tahlil-yar.ir/guides/last-defense-and-detention-rights-in-dadsara</loc>
+    <lastmod>2026-12-26</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>

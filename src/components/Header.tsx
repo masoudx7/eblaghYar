@@ -164,20 +164,19 @@ export const Header: React.FC<HeaderProps> = ({
                   <span>مقالات حقوقی</span>
                 </a>
               )}
-              <button
-                type="button"
-                onClick={() => {
+              <a
+                href="/#services-pricing"
+                onClick={(e) => {
                   const section = document.getElementById("services-pricing");
                   if (section) {
+                    e.preventDefault();
                     section.scrollIntoView({ behavior: "smooth", block: "start" });
-                  } else {
-                    onOpenWebPaywall();
                   }
                 }}
                 className="hidden md:flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>خدمات و تعرفه‌ها</span>
-              </button>
+              </a>
               <PWAInstallButton />
               <button
                 id="web-paywall-btn"

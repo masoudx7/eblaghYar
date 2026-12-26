@@ -19,7 +19,7 @@ import { WebCatalogSection } from "./components/WebCatalogSection";
 import { WebSeoSection } from "./components/WebSeoSection";
 import { LegalGuidesPage } from "./components/LegalGuidesPage";
 import { IOSPwaAssistantBanner, OfflineIndicator } from "./components/PWAInstallButton";
-import { getLegalGuideBySlug } from "./data/legalGuides";
+import { LEGAL_GUIDES, getLegalGuideBySlug } from "./data/legalGuides";
 import {
   JudicialNoticeAnalysis,
   AnalysisHistoryItem,
@@ -257,26 +257,34 @@ export default function App() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) return;
-    const rawOrigin = window.location.hostname === "www.tahlil-yar.ir" ? "https://tahlil-yar.ir" : window.location.origin;
+    const isProdDomain =
+      window.location.hostname === "tahlil-yar.ir" || window.location.hostname === "www.tahlil-yar.ir";
+    const rawOrigin = isProdDomain ? "https://tahlil-yar.ir" : window.location.origin;
     const cleanPath = webRoutePath === "/" ? "/" : webRoutePath.replace(/\/+$/, "");
     const guideMatch = cleanPath.match(/^\/guides\/([^/]+)$/);
     const isGuidesHub = cleanPath === "/guides";
     const activeArticle = guideMatch ? getLegalGuideBySlug(guideMatch[1]) : undefined;
+    const isNotFoundRoute = Boolean((guideMatch && !activeArticle) || (!isGuidesHub && !guideMatch && cleanPath !== "/"));
 
-    const defaultTitle = "ابلاغ‌یار - سامانه هوشمند تحلیل ابلاغیه قضایی";
+    const defaultTitle = "ابلاغ‌یار - سامانه هوشمند تحلیل ابلاغیه قضایی ثنا";
     const defaultDescription =
-      "سامانه هوشمند ساده‌سازی متن ابلاغیه‌های قضایی سامانه ثنا، استخراج مواعد قانونی و راهنمای اقدامات حقوقی";
+      "فایل PDF، عکس یا متن ابلاغیه ثنا را بارگذاری کنید و در چند ثانیه خلاصه ساده، نقش پرونده، مهلت واخواهی و تجدیدنظر و گام‌های اقدام حقوقی را دریافت کنید.";
+    const defaultImageAlt = "ابلاغ‌یار - سامانه هوشمند تحلیل و ساده‌سازی ابلاغیه قضایی ثنا";
 
     const pageTitle = activeArticle
       ? activeArticle.seoTitle
       : isGuidesHub
-      ? "مقالات حقوقی و آموزش خواندن ابلاغیه ثنا | قوانین آیین دادرسی - ابلاغ‌یار"
+      ? "مقالات حقوقی و آموزش ابلاغیه ثنا | ابلاغ‌یار"
+      : isNotFoundRoute
+      ? "صفحه یافت نشد | ابلاغ‌یار"
       : defaultTitle;
 
     const pageDescription = activeArticle
       ? activeArticle.metaDescription
       : isGuidesHub
-      ? "مرجع مقالات کاربردی درباره نحوه خواندن ابلاغیه سامانه ثنا، محاسبه مهلت واخواهی و تجدیدنظر، احضاریه دادسرا، اجراییه و قوانین آیین دادرسی ایران."
+      ? "مرجع مقالات کاربردی درباره خواندن ابلاغیه سامانه ثنا، محاسبه مهلت واخواهی و تجدیدنظر، احضاریه دادسرا، چک صیادی، رفع مسدودی حساب بانکی و قوانین ایران."
+      : isNotFoundRoute
+      ? "صفحه مورد نظر در سامانه ابلاغ‌یار یافت نشد. می‌توانید از صفحه اصلی یا دانشنامه مقالات حقوقی استفاده کنید."
       : defaultDescription;
 
     const canonicalHref =
@@ -284,63 +292,134 @@ export default function App() {
         ? `${rawOrigin}${cleanPath}`
         : `${rawOrigin}/`;
 
+    const imageAlt = activeArticle
+      ? activeArticle.title
+      : isGuidesHub
+      ? "دانشنامه و مقالات حقوقی ابلاغ‌یار"
+      : defaultImageAlt;
+
     document.title = pageTitle;
     const setMeta = (selector: string, content: string) => {
       const el = document.querySelector(selector);
       if (el) el.setAttribute("content", content);
     };
+    const upsertPropertyMeta = (property: string, content: string | null) => {
+      let el = document.querySelector(`meta[property="${property}"]`);
+      if (content === null) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute("property", property);
+        document.head.appendChild(el);
+      }
+      el.setAttribute("content", content);
+    };
+
+    const robotsValue = isNotFoundRoute
+      ? "noindex, follow"
+      : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
+
     setMeta('meta[name="description"]', pageDescription);
+    setMeta('meta[name="robots"]', robotsValue);
+    setMeta('meta[name="googlebot"]', isNotFoundRoute ? "noindex, follow" : "index, follow");
+    setMeta('meta[property="og:type"]', activeArticle ? "article" : "website");
     setMeta('meta[property="og:title"]', pageTitle);
     setMeta('meta[property="og:description"]', pageDescription);
     setMeta('meta[property="og:url"]', canonicalHref);
+    setMeta('meta[property="og:image:alt"]', imageAlt);
     setMeta('meta[name="twitter:title"]', pageTitle);
     setMeta('meta[name="twitter:description"]', pageDescription);
+    setMeta('meta[name="twitter:image:alt"]', imageAlt);
+
+    upsertPropertyMeta("article:published_time", activeArticle ? activeArticle.publishedAt : null);
+    upsertPropertyMeta("article:modified_time", activeArticle ? activeArticle.updatedAt : null);
+    upsertPropertyMeta("article:section", activeArticle ? activeArticle.category : null);
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.setAttribute("href", canonicalHref);
+    const hreflangFaEl = document.querySelector('link[rel="alternate"][hreflang="fa-IR"]');
+    if (hreflangFaEl) hreflangFaEl.setAttribute("href", canonicalHref);
+    const hreflangDefaultEl = document.querySelector('link[rel="alternate"][hreflang="x-default"]');
+    if (hreflangDefaultEl) hreflangDefaultEl.setAttribute("href", canonicalHref);
 
     const existingDynamicLd = document.getElementById("dynamic-route-ldjson");
     if (activeArticle) {
+      const graph: Record<string, unknown>[] = [
+        {
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "خانه", item: `${rawOrigin}/` },
+            { "@type": "ListItem", position: 2, name: "مقالات حقوقی", item: `${rawOrigin}/guides` },
+            { "@type": "ListItem", position: 3, name: activeArticle.title, item: canonicalHref },
+          ],
+        },
+        {
+          "@type": "Article",
+          "@id": `${canonicalHref}#article`,
+          headline: activeArticle.title,
+          description: activeArticle.metaDescription,
+          articleSection: activeArticle.category,
+          inLanguage: "fa-IR",
+          datePublished: activeArticle.publishedAt,
+          dateModified: activeArticle.updatedAt,
+          image: [`${rawOrigin}/og-image.jpg`],
+          author: { "@type": "Organization", name: "ابلاغ‌یار", url: `${rawOrigin}/` },
+          publisher: {
+            "@type": "Organization",
+            name: "ابلاغ‌یار",
+            logo: { "@type": "ImageObject", url: `${rawOrigin}/icon.png`, width: 512, height: 512 },
+          },
+          mainEntityOfPage: { "@type": "WebPage", "@id": canonicalHref },
+          citation: activeArticle.legalBasis,
+        },
+      ];
+      if (activeArticle.faqs.length > 0) {
+        graph.push({
+          "@type": "FAQPage",
+          "@id": `${canonicalHref}#faq`,
+          mainEntity: activeArticle.faqs.map((faq) => ({
+            "@type": "Question",
+            name: faq.question,
+            acceptedAnswer: { "@type": "Answer", text: faq.answer },
+          })),
+        });
+      }
+      const scriptEl = existingDynamicLd || document.createElement("script");
+      scriptEl.id = "dynamic-route-ldjson";
+      scriptEl.setAttribute("type", "application/ld+json");
+      scriptEl.textContent = JSON.stringify({ "@context": "https://schema.org", "@graph": graph });
+      if (!existingDynamicLd) document.head.appendChild(scriptEl);
+    } else if (isGuidesHub) {
       const ldJson = {
         "@context": "https://schema.org",
         "@graph": [
           {
             "@type": "BreadcrumbList",
-            "itemListElement": [
-              { "@type": "ListItem", "position": 1, "name": "خانه", "item": `${rawOrigin}/` },
-              { "@type": "ListItem", "position": 2, "name": "مقالات حقوقی", "item": `${rawOrigin}/guides` },
-              { "@type": "ListItem", "position": 3, "name": activeArticle.title, "item": canonicalHref },
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "خانه", item: `${rawOrigin}/` },
+              { "@type": "ListItem", position: 2, name: "مقالات حقوقی", item: canonicalHref },
             ],
           },
           {
-            "@type": "Article",
-            "headline": activeArticle.title,
-            "description": activeArticle.metaDescription,
-            "inLanguage": "fa-IR",
-            "datePublished": activeArticle.publishedAt,
-            "dateModified": activeArticle.updatedAt,
-            "author": { "@type": "Organization", "name": "ابلاغ‌یار" },
-            "publisher": {
-              "@type": "Organization",
-              "name": "ابلاغ‌یار",
-              "logo": { "@type": "ImageObject", "url": `${rawOrigin}/icon.png` },
+            "@type": "CollectionPage",
+            "@id": `${canonicalHref}#collection`,
+            url: canonicalHref,
+            name: pageTitle,
+            description: pageDescription,
+            inLanguage: "fa-IR",
+            mainEntity: {
+              "@type": "ItemList",
+              numberOfItems: LEGAL_GUIDES.length,
+              itemListElement: LEGAL_GUIDES.map((g, i) => ({
+                "@type": "ListItem",
+                position: i + 1,
+                name: g.title,
+                url: `${rawOrigin}/guides/${g.slug}`,
+              })),
             },
-            "mainEntityOfPage": canonicalHref,
           },
-        ],
-      };
-      const scriptEl = existingDynamicLd || document.createElement("script");
-      scriptEl.id = "dynamic-route-ldjson";
-      scriptEl.setAttribute("type", "application/ld+json");
-      scriptEl.textContent = JSON.stringify(ldJson);
-      if (!existingDynamicLd) document.head.appendChild(scriptEl);
-    } else if (isGuidesHub) {
-      const ldJson = {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          { "@type": "ListItem", "position": 1, "name": "خانه", "item": `${rawOrigin}/` },
-          { "@type": "ListItem", "position": 2, "name": "مقالات حقوقی", "item": canonicalHref },
         ],
       };
       const scriptEl = existingDynamicLd || document.createElement("script");
@@ -1495,6 +1574,10 @@ export default function App() {
                   referrerPolicy="origin"
                   src="https://trustseal.enamad.ir/logo.aspx?id=8802717&Code=90nxRYYtcLjEnHEsw1y024GSY5bzXVWd"
                   alt="نماد اعتماد الکترونیکی"
+                  width={80}
+                  height={80}
+                  loading="lazy"
+                  decoding="async"
                   className="h-20 w-auto cursor-pointer object-contain"
                   {...({ code: "90nxRYYtcLjEnHEsw1y024GSY5bzXVWd" } as Record<string, string>)}
                 />

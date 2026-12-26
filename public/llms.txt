@@ -1,0 +1,26 @@
+# ابلاغ‌یار (EblaghYar) — سامانه هوشمند تحلیل ابلاغیه قضایی ثنا
+
+> سامانه مستقل فناوری حقوقی (LegalTech) برای ساده‌سازی متن ابلاغیه‌های قضایی سامانه ثنا و عدل ایران، تشخیص نقش حقوقی (شاکی، متهم، خواهان، خوانده)، استخراج مواعد قانونی و ارائه راهنمای اقدامات حقوقی به زبان ساده.
+
+توجه حقوقی: مطابق ماده ۵۵ قانون وکالت، ابلاغ‌یار ابزار آموزشی و فناوری حقوقی است و جایگزین وکیل پایه یک دادگستری یا مراجع رسمی قضایی نیست.
+
+## صفحات اصلی
+- [صفحه اصلی ابلاغ‌یار](https://tahlil-yar.ir/): بارگذاری PDF، تصویر یا متن ابلاغیه ثنا و دریافت تحلیل هوشمند و تعرفه‌ها
+- [دانشنامه و مقالات حقوقی](https://tahlil-yar.ir/guides): فهرست کامل راهنماهای کاربردی آیین دادرسی مدنی، کیفری، اجرای احکام، چک صیادی و اجاره
+
+## مقالات تخصصی حقوقی
+- [آموزش کامل خواندن ابلاغیه سامانه ثنا و عدل ایران](https://tahlil-yar.ir/guides/sana-notice-guide)
+- [محاسبه دقیق مهلت واخواهی، تجدیدنظر و فرجام‌خواهی در قوانین ایران](https://tahlil-yar.ir/guides/vakhahi-and-appeal-deadlines)
+- [احضاریه دادسرا و بازپرسی چیست و مهلت ۵ روزه چه حکمی دارد؟](https://tahlil-yar.ir/guides/criminal-summons-ehzarieh)
+- [اجراییه دادگاه و مهلت ۱۰ روزه پرداخت یا ثبت دادخواست اعسار](https://tahlil-yar.ir/guides/enforcement-order-ejraiyeh)
+- [اخطاریه جلسه دادگاه حقوقی و نکات کلیدی جلسه اول دادرسی](https://tahlil-yar.ir/guides/civil-court-hearing-ekhtariyeh)
+- [رفع مسدودی حساب بانکی به دستور پلیس فتا یا قاضی و تفاوت آن با توقیف حقوقی](https://tahlil-yar.ir/guides/frozen-bank-account-and-lifting-order)
+- [اجراییه مستقیم چک صیادی بدون جلسه دادگاه (شرایط و استثناهای ماده ۲۳)](https://tahlil-yar.ir/guides/sayadi-check-execution-without-court)
+- [پس گرفتن پول پیش از صاحب‌خانه و قواعد دستور تخلیه فوری در دادگاه صلح](https://tahlil-yar.ir/guides/landlord-deposit-recovery-and-eviction)
+- [واریز اشتباهی کارت‌به‌کارت؛ چرا شکایت کلاهبرداری رد می‌شود و راه واقعی چیست؟](https://tahlil-yar.ir/guides/wrong-bank-transfer-and-unjust-enrichment)
+- [حق سکوت، آخرین دفاع و اعتراض به قرار وثیقه یا بازداشت موقت در دادسرا](https://tahlil-yar.ir/guides/last-defense-and-detention-rights-in-dadsara)
+
+## تماس و پشتیبانی
+- وب‌سایت: https://tahlil-yar.ir/
+- ایمیل پشتیبانی: info@tahlil-yar.ir
+- نقشه سایت: https://tahlil-yar.ir/sitemap.xml

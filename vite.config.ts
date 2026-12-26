@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {seoPrerenderPlugin} from './vite-plugins/seoPrerender';
 
 export default defineConfig(() => {
   return {
@@ -22,6 +23,7 @@ export default defineConfig(() => {
           'og-image.jpg',
           'robots.txt',
           'sitemap.xml',
+          'llms.txt',
           '2169995.txt',
         ],
         manifest: {
@@ -61,11 +63,13 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
+          globIgnores: ['guides/**', '404.html'],
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/2169995\.txt$/,
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
+            /^\/llms\.txt$/,
           ],
           runtimeCaching: [
             {
@@ -89,6 +93,7 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      seoPrerenderPlugin(),
     ],
     resolve: {
       alias: {

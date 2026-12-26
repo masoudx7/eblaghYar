@@ -31,6 +31,50 @@ export const LegalGuidesPage: React.FC<LegalGuidesPageProps> = ({
     onNavigate(path);
   };
 
+  const formatPersianDate = (isoDate: string): string => {
+    try {
+      return new Intl.DateTimeFormat("fa-IR", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }).format(new Date(`${isoDate}T12:00:00Z`));
+    } catch {
+      return isoDate;
+    }
+  };
+
+  if (slug && !article) {
+    return (
+      <section className="w-full max-w-2xl mx-auto bg-white rounded-3xl border border-[#E5E2D9] p-8 sm:p-10 text-center space-y-4 shadow-xs" dir="rtl">
+        <span className="inline-block px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+          خطای ۴۰۴
+        </span>
+        <h1 className="text-xl sm:text-2xl font-black text-slate-900">
+          مقاله مورد نظر یافت نشد
+        </h1>
+        <p className="text-sm text-[#5C5A55] leading-relaxed">
+          نشانی واردشده وجود ندارد یا جابه‌جا شده است. می‌توانید از فهرست کامل مقالات حقوقی یا صفحه اصلی سامانه استفاده کنید.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <a
+            href="/guides"
+            onClick={(e) => handleLinkClick(e, "/guides")}
+            className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold"
+          >
+            مشاهده همه مقالات حقوقی
+          </a>
+          <a
+            href="/"
+            onClick={(e) => handleLinkClick(e, "/")}
+            className="px-5 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F3F1ED] border border-[#E5E2D9] text-slate-800 text-xs sm:text-sm font-bold"
+          >
+            بازگشت به صفحه اصلی
+          </a>
+        </div>
+      </section>
+    );
+  }
+
   if (slug && article) {
     const related = article.relatedSlugs
       .map((s) => getLegalGuideBySlug(s))
@@ -71,7 +115,10 @@ export const LegalGuidesPage: React.FC<LegalGuidesPageProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 text-[#7A7874]">
               <Calendar className="w-3.5 h-3.5" />
-              <span>به‌روزرسانی: {article.updatedAt}</span>
+              <span>
+                به‌روزرسانی:{" "}
+                <time dateTime={article.updatedAt}>{formatPersianDate(article.updatedAt)}</time>
+              </span>
             </span>
           </div>
 
@@ -96,12 +143,40 @@ export const LegalGuidesPage: React.FC<LegalGuidesPageProps> = ({
               ))}
             </ul>
           </div>
+          {/* Table of Contents (Jump Links for SERP sitelinks) */}
+          <nav
+            aria-label="فهرست مطالب مقاله"
+            className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"
+          >
+            <p className="text-xs font-black text-slate-900">فهرست مطالب این راهنما</p>
+            <ol className="space-y-1.5 text-xs text-blue-800 font-semibold list-decimal list-inside">
+              {article.sections.map((section, idx) => (
+                <li key={section.heading}>
+                  <a href={`#section-${idx + 1}`} className="hover:underline">
+                    {section.heading}
+                  </a>
+                </li>
+              ))}
+              <li>
+                <a href="#legal-basis" className="hover:underline">
+                  مستندات و قوانین مرتبط
+                </a>
+              </li>
+              {article.faqs.length > 0 && (
+                <li>
+                  <a href="#article-faq" className="hover:underline">
+                    سوالات پرتکرار
+                  </a>
+                </li>
+              )}
+            </ol>
+          </nav>
         </header>
 
         {/* Article Sections */}
         <div className="bg-white rounded-3xl border border-[#E5E2D9] p-6 sm:p-8 shadow-xs space-y-7">
-          {article.sections.map((section) => (
-            <section key={section.heading} className="space-y-3">
+          {article.sections.map((section, idx) => (
+            <section key={section.heading} id={`section-${idx + 1}`} className="space-y-3 scroll-mt-24">
               <h2 className="text-base sm:text-lg font-black text-slate-900">{section.heading}</h2>
               {section.paragraphs.map((p) => (
                 <p key={p} className="text-xs sm:text-sm text-[#4A4844] leading-loose">
@@ -125,7 +200,7 @@ export const LegalGuidesPage: React.FC<LegalGuidesPageProps> = ({
           ))}
 
           {/* Legal Citations */}
-          <section className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <section id="legal-basis" className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 scroll-mt-24">
             <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
               <Scale className="w-4 h-4 text-slate-700" />
               <span>مستندات و قوانین مرتبط</span>
@@ -143,7 +218,7 @@ export const LegalGuidesPage: React.FC<LegalGuidesPageProps> = ({
 
         {/* Article FAQ */}
         {article.faqs.length > 0 && (
-          <section className="bg-white rounded-3xl border border-[#E5E2D9] p-6 sm:p-8 shadow-xs space-y-4">
+          <section id="article-faq" className="bg-white rounded-3xl border border-[#E5E2D9] p-6 sm:p-8 shadow-xs space-y-4 scroll-mt-24">
             <h2 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
               <HelpCircle className="w-5 h-5 text-[#7A8C70]" />
               <span>سوالات پرتکرار درباره {article.category}</span>

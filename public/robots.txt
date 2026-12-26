@@ -1,5 +1,11 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /*?payment=
+Disallow: /*?order_id=
+Disallow: /*?Authority=
+Disallow: /*?Status=
+Disallow: /*?auth=
+Disallow: /*?token_hash=
 
 Sitemap: https://tahlil-yar.ir/sitemap.xml
