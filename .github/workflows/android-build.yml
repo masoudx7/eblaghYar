@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       myket_application_id:
-        description: "Package ID for Myket APK (default: ir.eblaghyar.app.myket)"
+        description: "Package ID for Myket APK (default: ir.eblaghyar.app)"
         required: false
-        default: "ir.eblaghyar.app.myket"
+        default: "ir.eblaghyar.app"
 
 permissions:
   contents: read
@@ -148,7 +148,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          MYKET_APPLICATION_ID: ${{ github.event.inputs.myket_application_id || vars.MYKET_APPLICATION_ID || 'ir.eblaghyar.app.myket' }}
+          MYKET_APPLICATION_ID: ${{ github.event.inputs.myket_application_id || vars.MYKET_APPLICATION_ID || 'ir.eblaghyar.app' }}
         run: |
           cd android
           chmod +x gradlew

@@ -34,7 +34,7 @@ android {
         }
         myket {
             dimension "store"
-            applicationId (System.getenv("MYKET_APPLICATION_ID")?.trim() ?: "ir.eblaghyar.app.myket")
+            applicationId (System.getenv("MYKET_APPLICATION_ID")?.trim() ?: "ir.eblaghyar.app")
             manifestPlaceholders = [
                 marketApplicationId: "ir.mservices.market",
                 marketBindAddress: "ir.mservices.market.InAppBillingService.BIND",
