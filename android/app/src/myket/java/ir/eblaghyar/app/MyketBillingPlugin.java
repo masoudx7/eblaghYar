@@ -1,8 +1,6 @@
 package ir.eblaghyar.app;
 
 import android.app.Activity;
-import android.content.Intent;
-import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -11,38 +9,19 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import ir.myket.billingclient.IabHelper;
 import ir.myket.billingclient.util.IabResult;
 import ir.myket.billingclient.util.Purchase;
-import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @CapacitorPlugin(name = "MyketBilling")
 public class MyketBillingPlugin extends Plugin {
-    private static final String TAG = "MyketBillingPlugin";
-    private static final int RC_REQUEST = 10001;
-    private static WeakReference<MyketBillingPlugin> activeInstance = new WeakReference<>(null);
+    private static final String ITEM_TYPE_INAPP = "inapp";
+    private static final int BILLING_RESPONSE_RESULT_USER_CANCELED = 1;
+    private static final int IABHELPER_USER_CANCELLED = -1005;
 
     private IabHelper helper;
     private boolean isReady = false;
     private boolean purchaseInProgress = false;
     private final Map<String, Purchase> purchaseCache = new ConcurrentHashMap<>();
-
-    @Override
-    public void load() {
-        super.load();
-        activeInstance = new WeakReference<>(this);
-    }
-
-    public static boolean dispatchActivityResult(int requestCode, int resultCode, Intent data) {
-        MyketBillingPlugin plugin = activeInstance.get();
-        if (plugin != null && plugin.helper != null) {
-            try {
-                return plugin.helper.handleActivityResult(requestCode, resultCode, data);
-            } catch (Exception e) {
-                Log.e(TAG, "Error handling Myket activity result", e);
-            }
-        }
-        return false;
-    }
 
     @PluginMethod
     public void initialize(PluginCall call) {
@@ -119,11 +98,10 @@ public class MyketBillingPlugin extends Plugin {
         activity.runOnUiThread(() -> {
             try {
                 purchaseInProgress = true;
-                activeInstance = new WeakReference<>(this);
                 helper.launchPurchaseFlow(
                     activity,
                     productId.trim(),
-                    RC_REQUEST,
+                    ITEM_TYPE_INAPP,
                     new IabHelper.OnIabPurchaseFinishedListener() {
                         @Override
                         public void onIabPurchaseFinished(IabResult result, Purchase purchase) {
@@ -131,8 +109,8 @@ public class MyketBillingPlugin extends Plugin {
                             if (result == null || result.isFailure()) {
                                 int code = result != null ? result.getResponse() : -1;
                                 String msg = result != null ? result.getMessage() : "خطای نامشخص";
-                                if (code == IabHelper.BILLING_RESPONSE_RESULT_USER_CANCELED
-                                        || code == IabHelper.IABHELPER_USER_CANCELLED) {
+                                if (code == BILLING_RESPONSE_RESULT_USER_CANCELED
+                                        || code == IABHELPER_USER_CANCELLED) {
                                     call.reject("CANCELLED", "CANCELLED");
                                 } else {
                                     call.reject("خطا در خرید مایکت: " + msg, String.valueOf(code));
